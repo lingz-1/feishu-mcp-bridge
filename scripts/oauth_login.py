@@ -104,7 +104,7 @@ def main() -> int:
     ActiveHandler.callback = callback
 
     try:
-        with ThreadingHTTPServer(("127.0.0.1", port), ActiveHandler) as server:
+        with HTTPServer(("127.0.0.1", port), ActiveHandler) as server:
             server.timeout = 1
             print("Local callback listener:", f"http://127.0.0.1:{port}{CALLBACK_PATH}")
             print("Registered Feishu redirect URI:", config.redirect_uri)
