@@ -26,3 +26,13 @@ References:
 - https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/tenant_access_token
 - https://open.feishu.cn/document/server-docs/docs/wiki-v2/wiki-overview
 - https://py.sdk.modelcontextprotocol.io/run/
+
+## Live Feishu test — local only
+
+1. **Close all Cloudflare quick tunnels** and stop any other MCP server on port 8000 before entering secrets. This diagnostic only makes outbound HTTPS requests: no inbound server or tunnel required.
+2. `git pull` on `feat/feishu-readonly-mcp`, then `copy .env.example .env` (only if `.env` does not exist; never overwrite credentials). Populate `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, and `FEISHU_DOC_URL=https://<your-tenant>.feishu.cn/wiki/<node-token>` (or a `/docx/` link). Set `FEISHU_ENABLED=true` **only for this local diagnostic**. The selected document must have been granted to the app and must be a modern Docx document.
+3. Run `python -m pytest -q`, then `python -m scripts.feishu_smoke`.
+4. Successful output shows `PASS: Feishu app authentication.` and `PASS: Docx read` with a block count, without printing content or token values.
+5. Set `FEISHU_ENABLED=false` again after diagnosis until an authenticated public MCP gateway is ready.
+
+For a Wiki link the script calls `GET /wiki/v2/spaces/get_node?token=...` to resolve its underlying Docx ID. A 403/permission error means the app may have document collaboration rights but lack Wiki node access. No Feishu write requests are sent.
