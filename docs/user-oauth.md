@@ -116,3 +116,32 @@ No document content, codes, or tokens printed.
 5. 如 `FAIL: User OAuth failed: HTTP ..., code=20071`，检查 `FEISHU_OAUTH_REDIRECT_URI` 是否和发起授权时及飞书后台所登记的值完全一致；如 `code=20049`，检查 PKCE；如 `code=20002`，检查当前企业应用的 App Secret；如出现 `Feishu token was issued, but local secure storage failed`，排查 Windows 凭据管理器和本地目录权限。
 
 源码参考：https://open.larkenterprise.com/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/get-user-access-token-v3
+
+
+## 错误码 20049：PKCE code challenge failed（飞书官方确认）
+
+`HTTP 400 / invalid_grant / code=20049` 的确切含义是 PKCE challenge 校验失败。这与云文档 Scope、知识库可见性和本地令牌储存不同。
+
+当前代码在默认 `FEISHU_USER_OAUTH_MODE=pkce_s256` 下使用标准
+`BASE64URL(SHA256(ASCII(code_verifier)))`，交换令牌时把同一会话中的
+`code_verifier` 发给飞书，已有模拟端到端测试核对授权和 token 请求的配对。
+
+如果持续出现 20049，可在**你自己创建的保密客户端（企业自建应用且持有 App Secret）**使用显式对照模式：
+
+```dotenv
+FEISHU_USER_OAUTH_MODE=confidential_no_pkce
+```
+
+必须重新启动 `python -m scripts.oauth_login` 并在浏览器打开**全新**的授权链接。请先从本地终端确认 `OAuth grant mode: confidential_no_pkce`。此模式不会在授权请求中携带 `code_challenge`，也不会在 token 请求中携带 `code_verifier`；仍发送 `client_secret` 并强制校验一次性 `state`、HTTPS `redirect_uri` 和单次授权码。这是官方允许的 **confidential client** 授权码流程，用来隔离飞书 PKCE 报错，**安全性低于默认 PKCE 方案，不可当作自动降级**。不要用这个选项在浏览器或脚本里保存 App Secret，也不应将它用于 public client。
+
+如果无 PKCE 对照模式成功，可继续运行 `python -m scripts.user_read_smoke` 验证用户文档读取；记下结论，在正式部署前优先恢复 PKCE 或排查飞书的适配问题。需要重新使用 PKCE 时改回：
+
+```dotenv
+FEISHU_USER_OAUTH_MODE=pkce_s256
+```
+
+不要刷新失败回调或重复使用旧授权码（code 仅 5 分钟有效且只能使用一次）。不同模式的授权 URL 不能相互混用。
+
+文档依据：
+- https://open.larkenterprise.com/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/get-user-access-token-v3
+- https://open.feishu.cn/document/common-capabilities/sso/api/obtain-oauth-code
