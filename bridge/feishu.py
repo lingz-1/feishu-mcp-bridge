@@ -1,0 +1,132 @@
+"""Minimal Feishu OpenAPI client (2026 OAuth v3, application identity).
+
+No credentials or raw authentication responses are returned to MCP callers.
+"""
+from __future__ import annotations
+
+import time
+from threading import Lock
+from typing import Any
+
+import httpx
+
+from .config import Config
+
+
+class FeishuError(Exception):
+    """Safe, user-readable API failure (never embeds tokens or secrets)."""
+
+
+class FeishuClient:
+    AUTH_URL = "https://accounts.feishu.cn/oauth/v3/token"
+    API_URL = "https://open.feishu.cn/open-apis"
+
+    def __init__(self, config: Config, transport: httpx.BaseTransport | None = None):
+        self.config = config
+        self.http = httpx.Client(timeout=20.0, transport=transport, follow_redirects=False)
+        self._token = ""
+        self._expires_at = 0.0
+        self._lock = Lock()
+
+    def close(self) -> None:
+        self.http.close()
+
+    def _verify_enabled(self) -> None:
+        if not self.config.enabled:
+            raise FeishuError("Feishu tools are disabled. Set FEISHU_ENABLED=true only in a trusted local environment.")
+        if not self.config.app_id or not self.config.app_secret:
+            raise FeishuError("Missing FEISHU_APP_ID or FEISHU_APP_SECRET in local .env.")
+
+    def _access_token(self) -> str:
+        self._verify_enabled()
+        with self._lock:
+            if self._token and time.monotonic() < self._expires_at:
+                return self._token
+            try:
+                response = self.http.post(
+                    self.AUTH_URL,
+                    data={"grant_type": "client_credentials"},
+                    auth=(self.config.app_id, self.config.app_secret),
+                )
+                response.raise_for_status()
+                data = response.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                raise FeishuError("Feishu OAuth token request failed; check app credentials and network.") from exc
+            if data.get("code", 0) != 0 or not isinstance(data.get("access_token"), str):
+                code = data.get("code", "unknown")
+                raise FeishuError(f"Feishu OAuth rejected the application (code={code}).")
+            self._token = data["access_token"]
+            self._expires_at = time.monotonic() + max(0, int(data.get("expires_in", 0)) - 90)
+            return self._token
+
+    def get(self, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        """GET only. Explicitly no write API in this iteration."""
+        token = self._access_token()
+        try:
+            response = self.http.get(
+                self.API_URL + path,
+                params=params,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise FeishuError("Feishu OpenAPI request failed; check permissions, resource access, or network.") from exc
+        if not isinstance(payload, dict):
+            raise FeishuError("Unexpected Feishu API response.")
+        if payload.get("code") != 0:
+            raise FeishuError(f"Feishu OpenAPI returned error code {payload.get('code')}. Check API scope and document permissions.")
+        return payload.get("data") or {}
+
+    def require_space(self, space_id: str) -> None:
+        if not space_id or space_id not in self.config.allowed_space_ids:
+            raise FeishuError("This knowledge-space ID is not in FEISHU_ALLOWED_SPACE_IDS.")
+
+    def require_document(self, document_id: str) -> None:
+        if not document_id or document_id not in self.config.allowed_document_ids:
+            raise FeishuError("This document ID is not in FEISHU_ALLOWED_DOCUMENT_IDS.")
+
+    def list_spaces(self, page_token: str = "") -> dict[str, Any]:
+        """Space listing exposes only explicitly permitted spaces."""
+        if not self.config.allowed_space_ids:
+            raise FeishuError("No allowed Wiki space IDs configured.")
+        params = {"page_size": 50}
+        if page_token:
+            params["page_token"] = page_token
+        data = self.get("/wiki/v2/spaces", params=params)
+        data["items"] = [
+            item for item in data.get("items", [])
+            if item.get("space_id") in self.config.allowed_space_ids
+        ]
+        return data
+
+    def list_nodes(self, space_id: str, parent_node_token: str = "", page_token: str = "") -> dict[str, Any]:
+        self.require_space(space_id)
+        params = {"page_size": 50}
+        if parent_node_token:
+            params["parent_node_token"] = parent_node_token
+        if page_token:
+            params["page_token"] = page_token
+        data = self.get(f"/wiki/v2/spaces/{space_id}/nodes", params=params)
+        # Return safe navigation metadata only; do not return document content.
+        return {
+            "items": [
+                {key: item.get(key) for key in ("title", "node_token", "obj_token", "obj_type", "has_child")}
+                for item in data.get("items", [])
+            ],
+            "has_more": bool(data.get("has_more", False)),
+            "page_token": data.get("page_token", ""),
+        }
+
+    def read_document(self, document_id: str, page_token: str = "") -> dict[str, Any]:
+        self.require_document(document_id)
+        params = {"page_size": 100}
+        if page_token:
+            params["page_token"] = page_token
+        data = self.get(f"/docx/v1/documents/{document_id}/blocks", params=params)
+        return {
+            "document_id": document_id,
+            "items": data.get("items", []),
+            "has_more": bool(data.get("has_more", False)),
+            "page_token": data.get("page_token", ""),
+        }
