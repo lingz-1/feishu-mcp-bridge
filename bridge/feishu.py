@@ -50,11 +50,48 @@ class FeishuClient:
                 )
                 response.raise_for_status()
                 data = response.json()
-            except (httpx.HTTPError, ValueError) as exc:
-                raise FeishuError("Feishu OAuth token request failed; check app credentials and network.") from exc
+            except httpx.HTTPStatusError as exc:
+                # Do not echo response bodies: they can contain sensitive OAuth data.
+                response = exc.response
+                try:
+                    error = response.json().get("error", "")
+                except (ValueError, AttributeError):
+                    error = ""
+                safe_error = (
+                    error if isinstance(error, str) and error.replace("_", "").replace("-", "").isalnum()
+                    else ""
+                )
+                detail = f", error={safe_error}" if safe_error else ""
+                raise FeishuError(
+                    f"Feishu OAuth returned HTTP {response.status_code}{detail}. "
+                    "Check the app credentials and OAuth client authentication."
+                ) from exc
+            except httpx.TimeoutException as exc:
+                raise FeishuError("Feishu OAuth request timed out; check your network and proxy.") from exc
+            except httpx.ConnectError as exc:
+                message = str(exc).lower()
+                if "certificate_verify_failed" in message or "certificate verify failed" in message:
+                    raise FeishuError(
+                        "Feishu OAuth TLS certificate verification failed; check the proxy and CA trust."
+                    ) from exc
+                raise FeishuError(
+                    "Feishu OAuth connection failed (ConnectError); check network, DNS, and proxy."
+                ) from exc
+            except httpx.RequestError as exc:
+                raise FeishuError(
+                    f"Feishu OAuth transport failed ({type(exc).__name__}); check proxy/network."
+                ) from exc
+            except ValueError as exc:
+                raise FeishuError("Feishu OAuth returned invalid JSON.") from exc
+            if not isinstance(data, dict):
+                raise FeishuError("Feishu OAuth returned an unexpected response type.")
             if data.get("code", 0) != 0 or not isinstance(data.get("access_token"), str):
-                code = data.get("code", "unknown")
-                raise FeishuError(f"Feishu OAuth rejected the application (code={code}).")
+                # Only reveal protocol-level error codes; never return the raw body.
+                error_code = data.get("code", data.get("error", "unknown"))
+                safe_code = str(error_code)[:64]
+                if not safe_code.replace("_", "").replace("-", "").isalnum():
+                    safe_code = "unknown"
+                raise FeishuError(f"Feishu OAuth rejected the application (code={safe_code}).")
             self._token = data["access_token"]
             self._expires_at = time.monotonic() + max(0, int(data.get("expires_in", 0)) - 90)
             return self._token
