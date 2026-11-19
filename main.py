@@ -46,6 +46,12 @@ def read_document(document_id: str, page_token: str = "") -> dict:
 
 
 if __name__ == "__main__":
+    if config.enabled:
+        raise SystemExit(
+            "Real Feishu access is disabled in this unauthenticated MCP server. "
+            "Use python -m scripts.user_read_smoke locally for now, "
+            "then add an authenticated public MCP gateway."
+        )
     if config.host not in ("127.0.0.1", "localhost", "::1"):
         raise SystemExit("Refusing non-loopback bind: this version has no MCP client authentication.")
     mcp.run(
