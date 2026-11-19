@@ -205,3 +205,60 @@ def test_feishu_get_accepts_explicit_user_token_without_tenant_exchange():
     client = FeishuClient(config, httpx.MockTransport(respond))
     assert client.get("/docx/v1/documents/doc-1/blocks", user_access_token="user-token") == {"items": []}
     client.close()
+
+
+def test_callback_preserves_safe_token_error_for_terminal():
+    class Manager:
+        def exchange_code(self, code, verifier):
+            raise FeishuError("User OAuth failed: HTTP 400, error=invalid_grant, code=20071.")
+
+    tx = OneTimeState()
+    cb = Callback(cfg(), Manager(), tx)
+    status, browser_message = cb.accept(
+        "/feishu/oauth/callback?code=sample-code&state=" + tx.state
+    )
+    assert status == 400
+    assert cb.finished is True
+    assert cb.succeeded is False
+    assert cb.failure_reason == (
+        "User OAuth failed: HTTP 400, error=invalid_grant, code=20071."
+    )
+    assert b"20071" not in browser_message
+    assert b"sample-code" not in browser_message
+
+
+def test_callback_distinguishes_local_credential_store_error():
+    class Manager:
+        def exchange_code(self, code, verifier):
+            raise FeishuError(
+                "Feishu token was issued, but local secure storage failed: "
+                "No supported secure OS credential backend is available."
+            )
+
+    tx = OneTimeState()
+    cb = Callback(cfg(), Manager(), tx)
+    status, _ = cb.accept(
+        "/feishu/oauth/callback?code=sample-code&state=" + tx.state
+    )
+    assert status == 400
+    assert "token was issued" in cb.failure_reason
+    assert "secure storage" in cb.failure_reason
+
+
+def test_manager_wraps_storage_error_separately():
+    class DeniedStore:
+        def save(self, record):
+            raise FeishuError("Secure OS credential storage is unavailable.")
+    def respond(request):
+        return httpx.Response(200, json={
+            "code": 0, "access_token": "sample-access-token",
+            "expires_in": 7200,
+        })
+
+    manager = UserTokenManager(
+        cfg(), store=DeniedStore(),
+        transport=httpx.MockTransport(respond),
+    )
+    with pytest.raises(FeishuError, match="token was issued, but local secure storage failed"):
+        manager.exchange_code("sample-code", "a" * 50)
+    manager.close()
