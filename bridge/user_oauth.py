@@ -39,6 +39,7 @@ class OAuthConfig:
     client_secret: str
     redirect_uri: str
     scopes: tuple[str, ...]
+    oauth_mode: str = "pkce_s256"
 
     @classmethod
     def from_env(cls) -> "OAuthConfig":
@@ -52,6 +53,7 @@ class OAuthConfig:
             client_secret=os.getenv("FEISHU_APP_SECRET", "").strip(),
             redirect_uri=os.getenv("FEISHU_OAUTH_REDIRECT_URI", "").strip(),
             scopes=scopes,
+            oauth_mode=os.getenv("FEISHU_USER_OAUTH_MODE", "pkce_s256").strip().lower(),
         )
         config.validate()
         return config
@@ -59,6 +61,8 @@ class OAuthConfig:
     def validate(self) -> None:
         if not self.client_id or not self.client_secret:
             raise FeishuError("Set FEISHU_APP_ID and FEISHU_APP_SECRET in local .env.")
+        if self.oauth_mode not in ("pkce_s256", "confidential_no_pkce"):
+            raise FeishuError("FEISHU_USER_OAUTH_MODE must be pkce_s256 or confidential_no_pkce.")
         uri = urlsplit(self.redirect_uri)
         if (
             uri.scheme != "https"
@@ -205,19 +209,23 @@ class OneTimeState:
 
 def authorization_url(config: OAuthConfig, transaction: OneTimeState) -> str:
     config.validate()
-    challenge = base64.urlsafe_b64encode(
-        hashlib.sha256(transaction.code_verifier.encode("ascii")).digest()
-    ).rstrip(b"=").decode("ascii")
     params = {
         "client_id": config.client_id,
         "response_type": "code",
         "redirect_uri": config.redirect_uri,
         "scope": " ".join(config.scopes),
         "state": transaction.state,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
         "prompt": "consent",
     }
+    if config.oauth_mode == "pkce_s256":
+        # RFC 7636: base64url(SHA256(ASCII(code_verifier))), without '=' padding.
+        challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(transaction.code_verifier.encode("ascii")).digest()
+        ).rstrip(b"=").decode("ascii")
+        params["code_challenge"] = challenge
+        params["code_challenge_method"] = "S256"
+    # Explicit diagnostic only: confidential client uses client_secret and state
+    # without PKCE. Never enable this as an implicit fallback after 20049.
     return AUTH_URL + "?" + urlencode(params)
 
 
@@ -303,16 +311,19 @@ class UserTokenManager:
     def exchange_code(self, code: str, code_verifier: str) -> None:
         if not _SAFE_CODE.fullmatch(code):
             raise FeishuError("Invalid authorization code format.")
-        if not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", code_verifier):
-            raise FeishuError("Invalid PKCE verifier.")
-        payload = self._token_request({
+        fields = {
             "grant_type": "authorization_code",
             "client_id": self.config.client_id,
             "client_secret": self.config.client_secret,
             "code": code,
             "redirect_uri": self.config.redirect_uri,
-            "code_verifier": code_verifier,
-        })
+        }
+        if self.config.oauth_mode == "pkce_s256":
+            if not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", code_verifier):
+                raise FeishuError("Invalid PKCE verifier.")
+            fields["code_verifier"] = code_verifier
+        # Feishu's confidential clients still require client_secret in both modes.
+        payload = self._token_request(fields)
         with self._lock:
             try:
                 self._save(payload)
