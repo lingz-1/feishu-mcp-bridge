@@ -54,17 +54,26 @@ class FeishuClient:
                 # Do not echo response bodies: they can contain sensitive OAuth data.
                 response = exc.response
                 try:
-                    error = response.json().get("error", "")
-                except (ValueError, AttributeError):
-                    error = ""
-                safe_error = (
-                    error if isinstance(error, str) and error.replace("_", "").replace("-", "").isalnum()
-                    else ""
-                )
-                detail = f", error={safe_error}" if safe_error else ""
+                    body = response.json()
+                except ValueError:
+                    body = {}
+                if not isinstance(body, dict):
+                    body = {}
+                # Only expose known OAuth error labels and numeric platform codes.
+                # The server's raw error_description may contain sensitive text.
+                allowed_labels = {
+                    "invalid_scope", "invalid_client", "invalid_request",
+                    "unauthorized_client", "unsupported_grant_type", "server_error",
+                }
+                error = body.get("error")
+                safe_error = error if isinstance(error, str) and error in allowed_labels else "unknown"
+                code = body.get("code")
+                safe_code = code if type(code) is int else "unavailable"
                 raise FeishuError(
-                    f"Feishu OAuth returned HTTP {response.status_code}{detail}. "
-                    "Check the app credentials and OAuth client authentication."
+                    f"Feishu OAuth returned HTTP {response.status_code}, "
+                    f"error={safe_error}, code={safe_code}. "
+                    "For invalid_scope, check that the app has published "
+                    "application-identity scopes; no scope is explicitly requested by this bridge."
                 ) from exc
             except httpx.TimeoutException as exc:
                 raise FeishuError("Feishu OAuth request timed out; check your network and proxy.") from exc
