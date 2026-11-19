@@ -97,6 +97,9 @@ class LocalApprovalProvider(
             )
         if not client_info.client_id or client_info.client_id in self.clients:
             raise RegistrationError(error="invalid_client_metadata")
+        # DCR clients may omit the optional scope metadata. Restrict every
+        # registered client to the single read-only scope regardless.
+        client_info.scope = _SCOPE
         self.clients[client_info.client_id] = client_info
 
     def _cleanup(self) -> None:
