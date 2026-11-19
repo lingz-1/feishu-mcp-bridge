@@ -125,3 +125,32 @@ def test_oauth_invalid_scope_reports_numeric_code_without_raw_description():
         client.read_document("doc-1")
     assert "sensitive arbitrary text" not in str(exc.value)
     client.close()
+
+
+def test_legacy_tenant_token_request_and_docx_read():
+    from dataclasses import replace
+    configured = replace(config(), auth_mode="legacy")
+    calls = []
+    def transport(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if request.url.path == "/open-apis/auth/v3/tenant_access_token/internal":
+            assert request.headers["content-type"].startswith("application/json")
+            data = __import__("json").loads(request.content)
+            assert data == {"app_id": "cli-test", "app_secret": "fake-local-secret"}
+            return httpx.Response(200, json={
+                "code": 0, "tenant_access_token": "t-example", "expire": 7200,
+            })
+        assert request.headers["authorization"] == "Bearer t-example"
+        return httpx.Response(200, json={"code": 0, "data": {"items": [{"block_id": "block-1"}]}})
+    client = FeishuClient(configured, httpx.MockTransport(transport))
+    assert client.read_document("doc-1")["items"][0]["block_id"] == "block-1"
+    assert len(calls) == 2
+    client.close()
+
+
+def test_invalid_auth_mode_fails_closed():
+    from dataclasses import replace
+    client = FeishuClient(replace(config(), auth_mode="unexpected"), httpx.MockTransport(mock_transport))
+    with pytest.raises(FeishuError, match="Invalid FEISHU_AUTH_MODE"):
+        client.read_document("doc-1")
+    client.close()
