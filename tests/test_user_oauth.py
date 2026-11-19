@@ -262,3 +262,73 @@ def test_manager_wraps_storage_error_separately():
     with pytest.raises(FeishuError, match="token was issued, but local secure storage failed"):
         manager.exchange_code("sample-code", "a" * 50)
     manager.close()
+
+
+def test_pkce_s256_same_verifier_is_sent_to_token_endpoint():
+    """Tests a complete one-transaction pair, not independent hardcoded strings."""
+    from urllib.parse import parse_qs
+    tx = OneTimeState()
+    url = authorization_url(cfg(), tx)
+    params = parse_qs(urlsplit(url).query)
+    store = MemoryStore()
+
+    def respond(request):
+        assert request.url.path == "/oauth/v3/token"
+        assert request.headers["content-type"].startswith("application/x-www-form-urlencoded")
+        form = parse_qs(request.content.decode())
+        assert form["grant_type"] == ["authorization_code"]
+        assert form["code_verifier"] == [tx.code_verifier]
+        calculated = base64.urlsafe_b64encode(
+            hashlib.sha256(form["code_verifier"][0].encode("ascii")).digest()
+        ).rstrip(b"=").decode("ascii")
+        assert calculated == params["code_challenge"][0]
+        assert params["code_challenge_method"] == ["S256"]
+        assert form["redirect_uri"] == params["redirect_uri"]
+        assert form["client_id"] == params["client_id"]
+        assert form["client_secret"] == ["fake-secret"]
+        return httpx.Response(200, json={
+            "code": 0, "access_token": "user-pkce-tested", "expires_in": 7200
+        })
+
+    manager = UserTokenManager(cfg(), store=store, transport=httpx.MockTransport(respond))
+    verifier = tx.consume(tx.state)
+    manager.exchange_code("some-one-time-code", verifier)
+    assert store.record.access_token == "user-pkce-tested"
+    manager.close()
+
+
+def test_confidential_mode_omits_pkce_fields_in_both_requests():
+    """Confidential client can use its secret + state with an explicit opt-in."""
+    from dataclasses import replace
+    from urllib.parse import parse_qs
+    config = replace(cfg(), oauth_mode="confidential_no_pkce")
+    tx = OneTimeState()
+    url = authorization_url(config, tx)
+    params = parse_qs(urlsplit(url).query)
+    assert params["state"] == [tx.state]
+    assert params["redirect_uri"] == [config.redirect_uri]
+    assert "code_challenge" not in params
+    assert "code_challenge_method" not in params
+    store = MemoryStore()
+
+    def respond(request):
+        form = parse_qs(request.content.decode())
+        assert form["grant_type"] == ["authorization_code"]
+        assert form["client_id"] == ["cli-test"]
+        assert form["client_secret"] == ["fake-secret"]
+        assert form["redirect_uri"] == [config.redirect_uri]
+        assert "code_verifier" not in form
+        return httpx.Response(200, json={
+            "code": 0, "access_token": "user-confidential", "expires_in": 7200
+        })
+
+    manager = UserTokenManager(config, store=store, transport=httpx.MockTransport(respond))
+    manager.exchange_code("fresh-code", tx.consume(tx.state))
+    assert store.record.access_token == "user-confidential"
+    manager.close()
+
+
+def test_unrecognized_oauth_mode_is_rejected():
+    from dataclasses import replace
+    with pytest.raises(FeishuError, match="FEISHU_USER_OAUTH_MODE"):
+        replace(cfg(), oauth_mode="off").validate()
