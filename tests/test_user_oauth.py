@@ -147,7 +147,6 @@ def test_callback_rejects_wrong_state_and_never_exchanges_code():
             self.calls = []
         def exchange_code(self, code, verifier):
             self.calls.append((code, verifier))
-    tx = OneTimeState(now=0)
     # callback checks monotonic TTL; use live timestamp here
     tx = OneTimeState()
     m = Manager()
@@ -159,3 +158,50 @@ def test_callback_rejects_wrong_state_and_never_exchanges_code():
     assert m.calls == [("valid_code", tx.code_verifier)]
     assert cb.accept("/feishu/oauth/callback?code=valid_code&state=" + tx.state)[0] == 400
     assert len(m.calls) == 1
+
+
+def test_secure_store_encrypts_long_tokens_without_plaintext(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from bridge.user_oauth import CredentialStore
+
+    class FakeWinVaultBackend:
+        pass
+    FakeWinVaultBackend.__module__ = "keyring.backends.Windows"
+
+    vault = {}
+    fake_keyring = SimpleNamespace(
+        get_keyring=lambda: FakeWinVaultBackend(),
+        get_password=lambda service, account: vault.get((service, account)),
+        set_password=lambda service, account, value: vault.__setitem__((service, account), value),
+    )
+    monkeypatch.setitem(sys.modules, "keyring", fake_keyring)
+
+    store = CredentialStore("cli-test")
+    store.file = tmp_path / "vault" / "token.enc"
+    very_long_access = "long-jwt-" + ("a" * 4500)
+    very_long_refresh = "long-refresh-" + ("b" * 4500)
+    record = TokenRecord(very_long_access, very_long_refresh, 123456, 123999, "offline_access")
+    store.save(record)
+    ciphertext = store.file.read_bytes()
+    assert very_long_access.encode() not in ciphertext
+    assert very_long_refresh.encode() not in ciphertext
+    assert len(next(iter(vault.values()))) == 44  # only Fernet key in OS vault
+    assert store.load() == record
+
+
+def test_feishu_get_accepts_explicit_user_token_without_tenant_exchange():
+    from bridge.config import Config
+    from bridge.feishu import FeishuClient
+    def respond(request):
+        assert request.method == "GET"
+        assert request.headers["Authorization"] == "Bearer user-token"
+        return httpx.Response(200, json={"code": 0, "data": {"items": []}})
+    config = Config(
+        "cli-test", "fake-secret", True,
+        frozenset({"doc-1"}), frozenset({"space-1"}),
+        "127.0.0.1", 8000,
+    )
+    client = FeishuClient(config, httpx.MockTransport(respond))
+    assert client.get("/docx/v1/documents/doc-1/blocks", user_access_token="user-token") == {"items": []}
+    client.close()
