@@ -67,3 +67,23 @@ python -m scripts.user_read_smoke
 The unauthenticated MCP server intentionally refuses startup while
 `FEISHU_ENABLED=true`. OAuth authorization of your Feishu account and secure
 authentication of ChatGPT to your MCP service are different problems.
+
+
+## 已通过飞书用户授权：下一阶段只读 MCP
+
+使用已经成功获取的飞书企业账号用户令牌，不需要再次登录飞书。
+项目新增的本机 stdio MCP 服务与对外 OAuth 保护的 HTTP MCP 服务说明见：
+
+**[docs/mcp-connection.md](docs/mcp-connection.md)**
+
+先在项目目录执行：
+
+```cmd
+git pull
+python -m pip install -r requirements.txt
+python -m pytest -q tests
+```
+
+如需本地可信 MCP 客户端直连，可以启动 `python -m scripts.local_user_mcp`。
+不要通过之前的 `No authentication` Cloudflare/ngrok HTTP 连接访问真实云文档。
+启用对外 MCP 前必须配置独立 OAuth 认证提供方及白名单。
