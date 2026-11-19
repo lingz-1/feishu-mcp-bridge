@@ -4,3 +4,4 @@ python-dotenv>=1.0,<2.0
 pytest>=8,<10
 keyring>=25,<27
 cryptography>=43,<47
+PyJWT[crypto]>=2.9,<3.0
