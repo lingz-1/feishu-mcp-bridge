@@ -19,6 +19,7 @@ class FeishuError(Exception):
 
 class FeishuClient:
     AUTH_URL = "https://accounts.feishu.cn/oauth/v3/token"
+    LEGACY_AUTH_URL = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
     API_URL = "https://open.feishu.cn/open-apis"
 
     def __init__(self, config: Config, transport: httpx.BaseTransport | None = None):
@@ -42,12 +43,21 @@ class FeishuClient:
         with self._lock:
             if self._token and time.monotonic() < self._expires_at:
                 return self._token
+            if self.config.auth_mode not in ("oauth_v3", "legacy"):
+                raise FeishuError("Invalid FEISHU_AUTH_MODE: choose oauth_v3 or legacy.")
             try:
-                response = self.http.post(
-                    self.AUTH_URL,
-                    data={"grant_type": "client_credentials"},
-                    auth=(self.config.app_id, self.config.app_secret),
-                )
+                if self.config.auth_mode == "legacy":
+                    # Official compatibility endpoint for internal custom applications.
+                    response = self.http.post(
+                        self.LEGACY_AUTH_URL,
+                        json={"app_id": self.config.app_id, "app_secret": self.config.app_secret},
+                    )
+                else:
+                    response = self.http.post(
+                        self.AUTH_URL,
+                        data={"grant_type": "client_credentials"},
+                        auth=(self.config.app_id, self.config.app_secret),
+                    )
                 response.raise_for_status()
                 data = response.json()
             except httpx.HTTPStatusError as exc:
@@ -94,15 +104,22 @@ class FeishuClient:
                 raise FeishuError("Feishu OAuth returned invalid JSON.") from exc
             if not isinstance(data, dict):
                 raise FeishuError("Feishu OAuth returned an unexpected response type.")
-            if data.get("code", 0) != 0 or not isinstance(data.get("access_token"), str):
+            token_key = "tenant_access_token" if self.config.auth_mode == "legacy" else "access_token"
+            token = data.get(token_key)
+            if data.get("code", 0) != 0 or not isinstance(token, str) or not token:
                 # Only reveal protocol-level error codes; never return the raw body.
                 error_code = data.get("code", data.get("error", "unknown"))
                 safe_code = str(error_code)[:64]
                 if not safe_code.replace("_", "").replace("-", "").isalnum():
                     safe_code = "unknown"
-                raise FeishuError(f"Feishu OAuth rejected the application (code={safe_code}).")
-            self._token = data["access_token"]
-            self._expires_at = time.monotonic() + max(0, int(data.get("expires_in", 0)) - 90)
+                raise FeishuError(f"Feishu authentication rejected the application (code={safe_code}).")
+            self._token = token
+            expiry = data.get("expire", 0) if self.config.auth_mode == "legacy" else data.get("expires_in", 0)
+            try:
+                ttl = int(expiry)
+            except (TypeError, ValueError):
+                ttl = 0
+            self._expires_at = time.monotonic() + max(0, ttl - 90)
             return self._token
 
     def get(self, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
