@@ -49,3 +49,21 @@ This is a *diagnostic compatibility mode*, not a claim that invalid_scope is fix
 Official references:
 - https://open.feishu.cn/document/server-docs/docs/docs-overview
 - https://open.feishu.cn/document/server-docs/search-v2/open-search/common-template-intergration-handbook
+
+
+## Feishu user OAuth (recommended for your own knowledge base)
+
+The recommended path for personal Feishu documents is **user_access_token**.
+For Windows step-by-step instructions, see [docs/user-oauth.md](docs/user-oauth.md).
+The dedicated callback-only login server receives a PKCE + state-protected redirect
+and saves encrypted user credentials locally; **it does not expose the MCP tools**.
+
+After authorizing locally, verify with:
+
+```cmd
+python -m scripts.user_read_smoke
+```
+
+The unauthenticated MCP server intentionally refuses startup while
+`FEISHU_ENABLED=true`. OAuth authorization of your Feishu account and secure
+authentication of ChatGPT to your MCP service are different problems.
