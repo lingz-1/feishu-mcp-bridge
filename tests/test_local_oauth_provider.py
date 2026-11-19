@@ -131,8 +131,9 @@ def test_authorization_rejects_missing_scope(tmp_path):
 def test_only_one_pending_request_at_once(tmp_path):
     provider, client = setup(tmp_path)
     asyncio.run(provider.authorize(client, make_params()))
-    with pytest.raises(AuthorizeError, match="temporarily_unavailable"):
+    with pytest.raises(AuthorizeError) as exc:
         asyncio.run(provider.authorize(client, make_params()))
+    assert exc.value.error == "temporarily_unavailable"
 
 
 def test_invalid_public_url_rejected(tmp_path):
