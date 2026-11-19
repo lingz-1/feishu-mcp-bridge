@@ -36,3 +36,16 @@ References:
 5. Set `FEISHU_ENABLED=false` again after diagnosis until an authenticated public MCP gateway is ready.
 
 For a Wiki link the script calls `GET /wiki/v2/spaces/get_node?token=...` to resolve its underlying Docx ID. A 403/permission error means the app may have document collaboration rights but lack Wiki node access. No Feishu write requests are sent.
+
+
+## Diagnostic: OAuth v3 invalid_scope
+
+If `python -m scripts.feishu_smoke` returns `HTTP 400, error=invalid_scope`, Feishu's latest OAuth v3 endpoint is rejecting the token scope set. The bridge **does not send any explicit `scope`**, so don't invent one or re-create your app before diagnosis.
+
+For a single local-only comparison, close any public tunnel, then set `FEISHU_AUTH_MODE=legacy` in local `.env` (retain `FEISHU_ENABLED=true`, app credentials and test document URL). Run `python -m scripts.feishu_smoke`. This chooses the separately documented internal-custom-app endpoint `POST https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal`, using JSON `app_id` and `app_secret`. It expects `tenant_access_token` and `expire`, unlike OAuth v3's `access_token` and `expires_in`.
+
+This is a *diagnostic compatibility mode*, not a claim that invalid_scope is fixed or that newer OAuth is unsupported. If this succeeds, proceed to document-access validation; if it fails, record the safe error code and check the app's published application-identity scopes and installed/active status in the developer console. Do not paste secrets or raw authentication responses into chat. Keep the server unexposed and return `FEISHU_ENABLED=false` after testing.
+
+Official references:
+- https://open.feishu.cn/document/server-docs/docs/docs-overview
+- https://open.feishu.cn/document/server-docs/search-v2/open-search/common-template-intergration-handbook
