@@ -31,6 +31,7 @@ class Callback:
         self.transaction = transaction
         self.finished = False
         self.succeeded = False
+        self.failure_reason: str | None = None
         self._lock = Lock()
 
     def accept(self, raw_path: str) -> tuple[int, bytes]:
@@ -54,12 +55,17 @@ class Callback:
         except FeishuError:
             return 400, b"Invalid or already used OAuth state"
         if "error" in params:
+            self.failure_reason = "Feishu authorization was declined in the browser."
             return 400, b"Feishu authorization was declined. Retry from the terminal."
         if len(params.get("code", [])) != 1:
+            self.failure_reason = "Callback received without exactly one authorization code."
             return 400, b"Missing authorization code"
         try:
             self.manager.exchange_code(params["code"][0], verifier)
-        except FeishuError:
+        except FeishuError as exc:
+            # Errors from the token manager contain only allowlisted protocol codes
+            # and local storage stage descriptions. Never log the query, code or token.
+            self.failure_reason = str(exc)
             return 400, b"Authorization exchange failed. Check terminal diagnostics and restart."
         self.succeeded = True
         return 200, _MESSAGE
@@ -118,7 +124,7 @@ def main() -> int:
                 print("PASS: Feishu user authorization. Token stored in OS credential manager.")
                 return 0
             if callback.finished:
-                print("FAIL: OAuth was declined or token exchange was rejected; restart to try again.")
+                print("FAIL:", callback.failure_reason or "OAuth ended without a stored user token.")
                 return 1
             print("FAIL: Timed out. Restart to create a new one-time state and PKCE challenge.")
             return 1
