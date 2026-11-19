@@ -87,3 +87,20 @@ python -m pytest -q tests
 如需本地可信 MCP 客户端直连，可以启动 `python -m scripts.local_user_mcp`。
 不要通过之前的 `No authentication` Cloudflare/ngrok HTTP 连接访问真实云文档。
 启用对外 MCP 前必须配置独立 OAuth 认证提供方及白名单。
+
+
+## 推荐下一步：ChatGPT OAuth 直接连接（无需第三方 IdP）
+
+你已经完成飞书 OAuth 与真实 Docx 读取。新增了一个**单用户、本机人工批准、OAuth DCR + PKCE** 的只读 MCP 开发模式，无需 Auth0 或 OpenAI Platform API：
+
+[docs/selfhosted-chatgpt-oauth.md](docs/selfhosted-chatgpt-oauth.md)
+
+```cmd
+git pull
+python -m pip install -r requirements.txt
+python -m pytest -q tests
+```
+
+填写本机 `MCP_PUBLIC_URL=https://你的固定ngrok域名/mcp`，将 ngrok 转发到端口 8000，运行 `python -m scripts.selfhosted_mcp`，然后通过 ChatGPT 插件 OAuth 连接。首次授权必须在本机运行 `python -m scripts.approve_mcp_login` 并输入 `APPROVE`。
+
+这是开发验证方案，OAuth 授权状态只在内存中，重启后需重新连接。绝不使用匿名 Cloudflare/ngrok MCP 转发读取真实飞书文档。
