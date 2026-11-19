@@ -314,7 +314,14 @@ class UserTokenManager:
             "code_verifier": code_verifier,
         })
         with self._lock:
-            self._save(payload)
+            try:
+                self._save(payload)
+            except FeishuError as exc:
+                # The code was exchanged successfully, but persistence failed.
+                # Do not retry the same single-use authorization code.
+                raise FeishuError(
+                    f"Feishu token was issued, but local secure storage failed: {exc}"
+                ) from exc
 
     def get_access_token(self) -> str:
         with self._lock:
