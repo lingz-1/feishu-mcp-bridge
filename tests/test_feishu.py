@@ -79,3 +79,34 @@ def test_empty_allowlists_block_access():
     with pytest.raises(FeishuError):
         client.list_spaces()
     client.close()
+
+
+def test_oauth_http_status_is_actionable_but_never_exposes_secret():
+    def fail_auth(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            401,
+            json={"error": "invalid_client", "error_description": "fake-local-secret is wrong"},
+        )
+    client = FeishuClient(config(), httpx.MockTransport(fail_auth))
+    with pytest.raises(FeishuError, match=r"HTTP 401, error=invalid_client") as exc:
+        client.read_document("doc-1")
+    assert "fake-local-secret" not in str(exc.value)
+    client.close()
+
+
+def test_oauth_tls_failure_is_identified():
+    def fail_tls(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("CERTIFICATE_VERIFY_FAILED", request=request)
+    client = FeishuClient(config(), httpx.MockTransport(fail_tls))
+    with pytest.raises(FeishuError, match="TLS certificate verification failed"):
+        client.read_document("doc-1")
+    client.close()
+
+
+def test_oauth_timeout_is_identified():
+    def fail_timeout(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timeout", request=request)
+    client = FeishuClient(config(), httpx.MockTransport(fail_timeout))
+    with pytest.raises(FeishuError, match="timed out"):
+        client.read_document("doc-1")
+    client.close()
