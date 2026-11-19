@@ -19,6 +19,7 @@ class Config:
     allowed_space_ids: frozenset[str]
     host: str
     port: int
+    auth_mode: str = "oauth_v3"
 
 
 def load_config() -> Config:
@@ -30,4 +31,5 @@ def load_config() -> Config:
         allowed_space_ids=_ids("FEISHU_ALLOWED_SPACE_IDS"),
         host=os.getenv("MCP_HOST", "127.0.0.1"),
         port=int(os.getenv("MCP_PORT", "8000")),
+        auth_mode=os.getenv("FEISHU_AUTH_MODE", "oauth_v3").strip().lower(),
     )
