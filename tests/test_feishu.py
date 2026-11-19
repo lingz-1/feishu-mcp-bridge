@@ -110,3 +110,18 @@ def test_oauth_timeout_is_identified():
     with pytest.raises(FeishuError, match="timed out"):
         client.read_document("doc-1")
     client.close()
+
+
+def test_oauth_invalid_scope_reports_numeric_code_without_raw_description():
+    def invalid_scope(request: httpx.Request) -> httpx.Response:
+        assert b"scope=" not in request.content
+        return httpx.Response(400, json={
+            "code": 20068,
+            "error": "invalid_scope",
+            "error_description": "sensitive arbitrary text should not appear",
+        })
+    client = FeishuClient(config(), httpx.MockTransport(invalid_scope))
+    with pytest.raises(FeishuError, match=r"HTTP 400, error=invalid_scope, code=20068") as exc:
+        client.read_document("doc-1")
+    assert "sensitive arbitrary text" not in str(exc.value)
+    client.close()
