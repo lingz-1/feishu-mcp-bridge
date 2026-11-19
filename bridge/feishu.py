@@ -122,9 +122,21 @@ class FeishuClient:
             self._expires_at = time.monotonic() + max(0, ttl - 90)
             return self._token
 
-    def get(self, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        """GET only. Explicitly no write API in this iteration."""
-        token = self._access_token()
+    def get(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        user_access_token: str | None = None,
+    ) -> dict[str, Any]:
+        """GET only. User access tokens must be supplied explicitly from local vault."""
+        if user_access_token is None:
+            token = self._access_token()
+        else:
+            self._verify_enabled()
+            if not user_access_token:
+                raise FeishuError("User token must be nonempty.")
+            token = user_access_token
         try:
             response = self.http.get(
                 self.API_URL + path,
