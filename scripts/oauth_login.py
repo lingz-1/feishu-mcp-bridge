@@ -10,7 +10,7 @@ import os
 import secrets
 import sys
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
