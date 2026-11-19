@@ -11,6 +11,7 @@ import hmac
 import json
 import os
 import re
+from pathlib import Path
 import secrets
 import threading
 import time
@@ -24,7 +25,7 @@ from .feishu import FeishuError
 AUTH_URL = "https://accounts.feishu.cn/open-apis/authen/v1/authorize"
 TOKEN_URL = "https://accounts.feishu.cn/oauth/v3/token"
 _SAFE_SCOPE = re.compile(r"^[a-zA-Z0-9:._-]+$")
-_SAFE_CODE = re.compile(r"^[A-Za-z0-9_~-]{1,2048}$")
+_SAFE_CODE = re.compile(r"^[A-Za-z0-9._~-]{1,2048}$")
 _ERROR_LABELS = {
     "invalid_request", "invalid_client", "invalid_scope", "invalid_grant",
     "access_denied", "unauthorized_client", "server_error",
@@ -86,22 +87,49 @@ class TokenRecord:
 
 
 class CredentialStore:
-    """Windows Credential Manager / macOS Keychain via system keyring.
+    """Store the encryption key in the OS credential manager, token data encrypted.
 
-    A missing/unsupported keyring must fail closed; no plaintext fallback.
+    Feishu v3 access+refresh JWTs can exceed Windows Credential Manager's
+    individual secret length limit, so a Fernet key is kept in the OS vault
+    and an encrypted file is stored in a gitignored .secrets/ directory.
     """
 
     def __init__(self, app_id: str):
         self.service = "feishu-mcp-bridge"
         self.account = "user-oauth:" + hashlib.sha256(app_id.encode()).hexdigest()[:24]
+        base = Path(__file__).resolve().parent.parent
+        self.file = base / ".secrets" / (self.account.replace(":", "_") + ".enc")
 
-    def load(self) -> TokenRecord | None:
+    def _fernet(self, *, create: bool):
         try:
             import keyring
-            raw = keyring.get_password(self.service, self.account)
-            if not raw:
-                return None
-            payload = json.loads(raw)
+            from cryptography.fernet import Fernet
+            backend = keyring.get_keyring()
+            module = type(backend).__module__
+            # Never silently use an unencrypted file/fallback keyring provider.
+            allowed = (
+                "keyring.backends.Windows", "keyring.backends.macOS",
+                "keyring.backends.SecretService", "keyring.backends.kwallet",
+            )
+            if not module.startswith(allowed):
+                raise FeishuError("No supported secure OS credential backend is available.")
+            key = keyring.get_password(self.service, self.account)
+            if not key and create:
+                key = Fernet.generate_key().decode("ascii")
+                keyring.set_password(self.service, self.account, key)
+            if not key:
+                raise FeishuError("Missing local token encryption key; reauthorize.")
+            return Fernet(key.encode("ascii"))
+        except FeishuError:
+            raise
+        except Exception as exc:
+            raise FeishuError("Secure OS credential storage is unavailable.") from exc
+
+    def load(self) -> TokenRecord | None:
+        if not self.file.exists():
+            return None
+        try:
+            payload = json.loads(self._fernet(create=False).decrypt(self.file.read_bytes()))
             if payload.get("v") != 1 or not isinstance(payload.get("access_token"), str):
                 raise ValueError("invalid token schema")
             return TokenRecord(
@@ -115,8 +143,9 @@ class CredentialStore:
                 scopes=str(payload.get("scopes", "")),
             )
         except Exception as exc:
-            # No raw keyring errors: system backends can include account metadata.
-            raise FeishuError("Secure OS credential store is unavailable or damaged.") from exc
+            raise FeishuError(
+                "Cannot decrypt stored user token. Check this PC's credential vault or reauthorize."
+            ) from exc
 
     def save(self, record: TokenRecord) -> None:
         payload = json.dumps({
@@ -126,12 +155,27 @@ class CredentialStore:
             "expires_at": record.expires_at,
             "refresh_expires_at": record.refresh_expires_at,
             "scopes": record.scopes,
-        })
+        }).encode("utf-8")
         try:
-            import keyring
-            keyring.set_password(self.service, self.account, payload)
+            ciphertext = self._fernet(create=True).encrypt(payload)
+            self.file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            staging = self.file.with_suffix(".tmp")
+            try:
+                with open(staging, "wb") as out:
+                    out.write(ciphertext)
+                    out.flush()
+                    os.fsync(out.fileno())
+                os.replace(staging, self.file)
+                if os.name != "nt":
+                    os.chmod(self.file, 0o600)
+            finally:
+                staging.unlink(missing_ok=True)
+        except FeishuError:
+            raise
         except Exception as exc:
-            raise FeishuError("Could not save tokens in OS credential store; reauthorize.") from exc
+            raise FeishuError(
+                "Could not save encrypted user tokens. Reauthorize before trying refresh again."
+            ) from exc
 
 
 class OneTimeState:
@@ -213,7 +257,7 @@ class UserTokenManager:
             if not isinstance(data, dict):
                 data = {}
             error = data.get("error")
-            safe_error = error if error in _ERROR_LABELS else "unknown"
+            safe_error = error if isinstance(error, str) and error in _ERROR_LABELS else "unknown"
             code = data.get("code")
             safe_code = code if type(code) is int else "unavailable"
             raise FeishuError(
