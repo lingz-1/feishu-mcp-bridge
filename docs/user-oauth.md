@@ -103,3 +103,16 @@ No document content, codes, or tokens printed.
 - https://open.feishu.cn/document/common-capabilities/sso/api/obtain-oauth-code
 - https://open.larkenterprise.com/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/get-user-access-token-v3
 - https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/refresh-user-access-token-v3
+
+
+## OAuth 回调显示 Authorization exchange failed 时
+
+这个网页提示只表示回调已被收到、但还没成功保存用户令牌。原因可能是飞书 token endpoint 拒绝（应用凭证、单次 code、PKCE、redirect_uri 等），也可能是 **飞书发出了 token 但 Windows 本地加密存储失败**。二者不能混为一谈。
+
+1. 更新当前开发分支代码，执行 `python -m pytest -q`。
+2. 不启动 Cloudflare、不连接飞书，先执行 `python -m scripts.oauth_preflight`。它仅以伪令牌检查 Windows Credential Manager 和本地加密存储，可提前发现密钥库不支持或文件写入权限错误。
+3. 如果上一步显示 `PASS`，保持原 Cloudflare 隧道端口 8765，再执行 `python -m scripts.oauth_login`，在浏览器打开**新生成**的授权 URL。授权码是一次性、5 分钟有效，不要刷新之前失败的回调页。
+4. 授权失败后只复制终端中的 `FAIL:` 一行，**不要复制完整授权 URL、浏览器回调 URL、code、state、access_token、refresh_token 或 App Secret**。
+5. 如 `FAIL: User OAuth failed: HTTP ..., code=20071`，检查 `FEISHU_OAUTH_REDIRECT_URI` 是否和发起授权时及飞书后台所登记的值完全一致；如 `code=20049`，检查 PKCE；如 `code=20002`，检查当前企业应用的 App Secret；如出现 `Feishu token was issued, but local secure storage failed`，排查 Windows 凭据管理器和本地目录权限。
+
+源码参考：https://open.larkenterprise.com/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/get-user-access-token-v3
