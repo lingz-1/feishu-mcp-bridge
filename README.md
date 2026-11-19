@@ -104,3 +104,18 @@ python -m pytest -q tests
 填写本机 `MCP_PUBLIC_URL=https://你的固定ngrok域名/mcp`，将 ngrok 转发到端口 8000，运行 `python -m scripts.selfhosted_mcp`，然后通过 ChatGPT 插件 OAuth 连接。首次授权必须在本机运行 `python -m scripts.approve_mcp_login` 并输入 `APPROVE`。
 
 这是开发验证方案，OAuth 授权状态只在内存中，重启后需重新连接。绝不使用匿名 Cloudflare/ngrok MCP 转发读取真实飞书文档。
+
+
+## 当前优先级：飞书文档写入联调
+
+**飞书用户 OAuth 和真实读取已成功，不需要再重建应用。** 下一步按
+[docs/write-smoke.md](docs/write-smoke.md)
+开通 `docx:document` 用户身份权限、重新授权新增 scope，并在**独立可丢弃测试文档**中执行本地追加段落和读回验证。
+
+```cmd
+git pull
+python -m pytest -q tests
+python -m scripts.user_write_smoke
+```
+
+默认预览，不写入；确认无误后运行 `python -m scripts.user_write_smoke --execute`，本地输入 `WRITE` 才执行一次追加。无需额外 ChatGPT/MCP OAuth 来做飞书的本地写入测试。
