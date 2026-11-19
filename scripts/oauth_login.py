@@ -114,6 +114,7 @@ def main() -> int:
             server.timeout = 1
             print("Local callback listener:", f"http://127.0.0.1:{port}{CALLBACK_PATH}")
             print("Registered Feishu redirect URI:", config.redirect_uri)
+            print("OAuth grant mode:", config.oauth_mode)
             print("Open this authorization URL in your own browser (do not paste into chat):")
             print(authorization_url(config, transaction))
             print("Authorization expires in 5 minutes; waiting for Feishu callback...")
