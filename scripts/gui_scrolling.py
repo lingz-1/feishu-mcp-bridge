@@ -55,11 +55,12 @@ class ScrollablePane:
         if not (left <= x < left + self.canvas.winfo_width()
                 and top <= y < top + self.canvas.winfo_height()):
             return None
-        if event.num == 4:
+        button = getattr(event, "num", None)
+        if button == 4:
             direction = -1
-        elif event.num == 5:
+        elif button == 5:
             direction = 1
-        elif event.delta:
+        elif getattr(event, "delta", 0):
             direction = -1 if event.delta > 0 else 1
         else:
             return None
