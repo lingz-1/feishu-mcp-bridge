@@ -15,8 +15,8 @@
 
 ```cmd
 git fetch origin
-git switch feat/persistent-oauth-windows-autostart
-git pull origin feat/persistent-oauth-windows-autostart
+git switch feat/p0-p1-config-port-hardening
+git pull origin feat/p0-p1-config-port-hardening
 python -m pip install -r requirements.txt
 python -m pytest -q tests
 ```
@@ -36,16 +36,17 @@ python -m pytest -q tests
 NGROK_MCP_CONFIG=C:\Users\你的用户名\实际路径\ngrok-mcp.yml
 ```
 
-若想让**旧账号的飞书回调 ngrok 域名**也在每次 Windows 登录后保持在线，
+若想让**旧账号的飞书回调 ngrok 域名**也在每次 Windows 登录后保持在线（非默认，普通读写不需要），
 可选增加（只指向旧账号配置文件，不能使用新账号配置文件）：
 
 ```dotenv
 NGROK_FEISHU_CONFIG=C:\Users\你的用户名\AppData\Local\ngrok\ngrok.yml
+FEISHU_CALLBACK_TUNNEL_ALWAYS_ON=true
 ```
 
 程序会从现有 `FEISHU_OAUTH_REDIRECT_URI` 推导旧域名，从
 `FEISHU_OAUTH_CALLBACK_PORT` 读取回调端口（请保留你实际的 `8567`）。
-自动启动此**隧道**不等于自动执行交互式飞书登录；
+单独填写 NGROK_FEISHU_CONFIG 并不会自动启动隧道，只有显式设置 FEISHU_CALLBACK_TUNNEL_ALWAYS_ON=true 才会常驻。自动启动此**隧道**不等于自动执行交互式飞书登录；
 以后真正需要重新授权时再启动 OAuth 回调监听器。
 
 运行唯一一次安装：
@@ -55,12 +56,12 @@ python -m scripts.install_autostart
 ```
 
 它会创建当前 Windows 用户的启动项（不要求管理员权限），
-并将不含 Token 的服务配置保存到被 Git 忽略的 `.secrets/autostart.json`。
+启动程序每次运行时读取本地 `.env`，不再单独保存端口配置快照。
 随后只要正常登录该 Windows 用户，后台监督程序就会启动 MCP 和 ngrok，
 如果进程意外退出也会等待至少 30 秒后重试。
 
 首次迁移前，请**先关闭原来手动打开的 MCP/对应 ngrok 进程**，
-避免抢占 8000 端口或 ngrok 域名。你可以注销再登录来完成首次启动，
+避免抢占 MCP_PORT 配置端口或 ngrok 域名。如检测到 MCP_PORT 已被其他进程占用，后台程序不会结束对方进程，也不会把 ngrok 指向未知程序；诊断状态保存在 `.secrets/service_status.json`。你可以注销再登录来完成首次启动，
 不需要每日重复。不要关闭或覆盖已有的 Feishu 凭据。
 
 ## 验收

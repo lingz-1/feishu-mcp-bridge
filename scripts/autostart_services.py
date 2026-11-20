@@ -1,7 +1,8 @@
-"""Windows login-time supervisor for MCP and named ngrok endpoints.
+"""Windows login supervisor for MCP plus ngrok using only .env configuration.
 
-Run once through install_autostart; uses only existing .env and ngrok account
-configs. No credentials are copied into startup commands or log files.
+A duplicate or foreign owner of the configured MCP port is NEVER killed,
+replaced, or silently trusted. Port conflicts are written to a local status
+file; future tray UI can surface these actionable diagnostics.
 """
 from __future__ import annotations
 
@@ -12,25 +13,39 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from bridge.deployment_config import (
+    ROOT, commands, is_port_in_use, load_deployment_config,
+)
+
 STATE_DIR = ROOT / ".secrets"
-STATE_FILE = STATE_DIR / "autostart.json"
 LOG_DIR = STATE_DIR / "logs"
+STATUS_FILE = STATE_DIR / "service_status.json"
+
+
+def _status(*, state: str, reason: str = "", port: int | None = None) -> None:
+    """Write non-sensitive machine-readable diagnostics atomically."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    record = {"state": state, "reason": reason, "port": port, "at": time.time()}
+    temporary = STATUS_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record), encoding="utf-8")
+    os.replace(temporary, STATUS_FILE)
+
+
+def _rotate(log_path: Path, max_size: int = 2_000_000) -> None:
+    if log_path.exists() and log_path.stat().st_size >= max_size:
+        rotated = log_path.with_suffix(".old.log")
+        rotated.unlink(missing_ok=True)
+        log_path.replace(rotated)
 
 
 def supervise():
     if os.name != "nt":
-        raise RuntimeError("Windows logon supervisor is Windows-only.")
+        raise RuntimeError("Windows login supervisor requires Windows.")
     import msvcrt
 
-    from dotenv import load_dotenv
-    load_dotenv(ROOT / ".env")
-    if not STATE_FILE.is_file():
-        raise RuntimeError("Run python -m scripts.install_autostart first.")
-    state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    config = load_deployment_config()
+    command_map = commands(config, sys.executable)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-
-    # A Windows file-region lock prevents two logon supervisors from racing.
     lock = open(STATE_DIR / "autostart.lock", "a+b")
     lock.seek(0)
     if lock.read(1) == b"":
@@ -41,53 +56,68 @@ def supervise():
     try:
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
     except OSError:
+        lock.close()
         return
 
-    commands = {
-        "mcp": [sys.executable, "-m", "scripts.selfhosted_mcp"],
-        "ngrok_mcp": [
-            state["ngrok"], "http", str(state["mcp_port"]),
-            "--url=" + state["mcp_domain"],
-            "--config=" + state["mcp_config"],
-        ],
-    }
-    if state.get("feishu_config") and state.get("feishu_domain"):
-        commands["ngrok_feishu"] = [
-            state["ngrok"], "http", str(state["feishu_port"]),
-            "--url=" + state["feishu_domain"],
-            "--config=" + state["feishu_config"],
-        ]
-
     processes = {}
-    # Give failed processes breathing room (e.g. when Internet is offline).
-    next_start = {key: 0.0 for key in commands}
+    next_start = {name: 0.0 for name in command_map}
+    last_conflict = None
     try:
         while True:
-            for name, command in commands.items():
+            mcp = processes.get("mcp")
+            mcp_owned = mcp is not None and mcp.poll() is None
+            # If some OTHER process listens on the port, refuse to launch our
+            # own MCP AND refuse to point an ngrok tunnel at the unknown one.
+            port_busy = is_port_in_use(config.mcp_port)
+            if not mcp_owned and port_busy:
+                if last_conflict != "mcp_port":
+                    _status(
+                        state="port_conflict", reason="MCP_PORT is already in use; "
+                        "identify the existing process before starting the bridge.",
+                        port=config.mcp_port,
+                    )
+                last_conflict = "mcp_port"
+                time.sleep(10)
+                continue
+
+            if last_conflict:
+                last_conflict = None
+                _status(state="starting", port=config.mcp_port)
+
+            for name, command in command_map.items():
                 current = processes.get(name)
                 if current is not None and current.poll() is None:
                     continue
+                # Avoid tunneling to an unrelated application if the MCP
+                # process is not ours. Start MCP first; it should be alive
+                # before starting its ngrok tunnel.
+                if name != "mcp":
+                    owned_mcp = processes.get("mcp")
+                    if owned_mcp is None or owned_mcp.poll() is not None:
+                        continue
                 if time.monotonic() < next_start[name]:
                     continue
-                log = open(LOG_DIR / (name + ".log"), "ab", buffering=0)
-                try:
-                    process = subprocess.Popen(
-                        command, cwd=str(ROOT), stdin=subprocess.DEVNULL,
-                        stdout=log, stderr=subprocess.STDOUT,
-                        creationflags=subprocess.CREATE_NO_WINDOW,
-                    )
-                    processes[name] = process
-                except (OSError, ValueError) as exc:
-                    with open(LOG_DIR / "supervisor.log", "a", encoding="utf-8") as output:
-                        output.write(f"{name} failed to start: {type(exc).__name__}\n")
-                finally:
-                    log.close()
+                log_path = LOG_DIR / (name + ".log")
+                _rotate(log_path)
+                with open(log_path, "ab", buffering=0) as log:
+                    try:
+                        processes[name] = subprocess.Popen(
+                            command, cwd=str(ROOT), stdin=subprocess.DEVNULL,
+                            stdout=log, stderr=subprocess.STDOUT,
+                            creationflags=subprocess.CREATE_NO_WINDOW,
+                        )
+                    except (OSError, ValueError) as exc:
+                        _status(
+                            state="process_start_failed",
+                            reason=f"{name}: {type(exc).__name__}",
+                            port=config.mcp_port,
+                        )
                 next_start[name] = time.monotonic() + 30
             time.sleep(5)
     finally:
-        for process in processes.values():
-            if process.poll() is None:
-                process.terminate()
+        for proc in processes.values():
+            if proc.poll() is None:
+                proc.terminate()
         lock.seek(0)
         msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
         lock.close()
@@ -98,6 +128,7 @@ if __name__ == "__main__":
         supervise()
     except Exception as exc:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
-        with open(LOG_DIR / "supervisor.log", "a", encoding="utf-8") as output:
-            output.write(f"Fatal: {type(exc).__name__}: {exc}\n")
+        _status(state="supervisor_failed", reason=type(exc).__name__)
+        with open(LOG_DIR / "supervisor.log", "a", encoding="utf-8") as log:
+            log.write(f"Supervisor failure: {type(exc).__name__}: {exc}\n")
         raise
