@@ -95,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> int:
     try:
         config = OAuthConfig.from_env()
-        port = int(os.getenv("FEISHU_OAUTH_CALLBACK_PORT", "8765"))
+        port = int(os.getenv("FEISHU_OAUTH_CALLBACK_PORT", "8567"))
         if port < 1024 or port > 65535:
             raise FeishuError("Set FEISHU_OAUTH_CALLBACK_PORT between 1024 and 65535.")
     except (FeishuError, ValueError) as exc:
