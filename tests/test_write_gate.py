@@ -110,3 +110,69 @@ def test_expired_plan_never_issues_write(tmp_path, monkeypatch):
     with pytest.raises(FeishuError, match="expired"):
         gate.execute(plan_id)
     assert service.actions == []
+
+
+class WikiBoundService(FakeService):
+    def __init__(self):
+        super().__init__()
+        self.space = "space-1"
+
+    def require_space(self, space_id):
+        if space_id != "space-1":
+            raise FeishuError("Wiki space not allowed.")
+
+    def _get(self, path, params=None):
+        assert path == "/wiki/v2/spaces/get_node"
+        assert params == {"token": "node-1"}
+        return {"node": {
+            "space_id": self.space,
+            "node_token": "node-1",
+            "obj_type": "docx",
+            "obj_token": "doc-1",
+        }}
+
+    def delete_root_blocks(self, document_id, block_ids, expected_revision):
+        self.actions.append((document_id, block_ids, expected_revision))
+        return {"deleted_count": len(block_ids)}
+
+
+def test_destructive_wiki_plan_rechecks_current_space_after_approval(tmp_path, monkeypatch):
+    monkeypatch.setenv("FEISHU_MCP_WRITE_ENABLED", "true")
+    service = WikiBoundService()
+    gate = WritePlanGate(service, tmp_path)
+    binding = {
+        "space_id": "space-1",
+        "node_token": "node-1",
+        "document_id": "doc-1",
+    }
+    preview = gate.prepare(
+        "delete_blocks",
+        {"document_id": "doc-1", "block_ids": ["block-1"],
+         "expected_revision": 7},
+        wiki_binding=binding,
+    )
+    plan_id = preview["plan_id"]
+    pending = tmp_path / (plan_id + ".pending")
+    saved = json.loads(pending.read_text(encoding="utf-8"))
+    (tmp_path / (plan_id + ".approved")).write_text(saved["digest"])
+    # The user moved the Wiki page OUTSIDE approved space after approval.
+    service.space = "outside-space"
+    with pytest.raises(FeishuError, match="moved or changed identity"):
+        gate.execute(plan_id)
+    assert service.actions == []
+    assert not (tmp_path / (plan_id + ".approved")).exists()
+
+
+def test_destructive_wiki_plan_rejects_binding_for_different_document(tmp_path, monkeypatch):
+    monkeypatch.setenv("FEISHU_MCP_WRITE_ENABLED", "true")
+    service = WikiBoundService()
+    gate = WritePlanGate(service, tmp_path)
+    with pytest.raises(FeishuError, match="does not match"):
+        gate.prepare("delete_blocks", {
+            "document_id": "doc-1", "block_ids": ["block-1"],
+            "expected_revision": 7,
+        }, wiki_binding={
+            "space_id": "space-1", "node_token": "node-1",
+            "document_id": "other-doc",
+        })
+    assert not service.actions
