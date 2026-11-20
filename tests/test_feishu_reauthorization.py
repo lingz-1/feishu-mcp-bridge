@@ -217,6 +217,88 @@ def test_failed_default_browser_closes_temporary_tunnel(prepared, monkeypatch):
     assert FakeManager.instances[0].closed
 
 
+def test_20049_message_distinguishes_modes_without_leaking_sensitive_fields():
+    raw = "User OAuth failed: HTTP 400, error=invalid_grant, code=20049."
+    pkce = login.explain_feishu_oauth_error(raw, mode="pkce_s256")
+    confidential = login.explain_feishu_oauth_error(
+        raw, mode="confidential_no_pkce",
+    )
+    assert "PKCE 校验失败" in pkce
+    assert "confidential_no_pkce" in pkce
+    assert "不会自动降级" in pkce
+    assert "无 PKCE" in confidential
+    assert "旧回调" in confidential
+    assert "20049" in pkce
+
+
+def test_mode_without_pkce_uses_client_secret_and_no_challenge(
+    prepared, monkeypatch,
+):
+    config = prepared
+    from bridge.user_oauth import OAuthConfig
+    monkeypatch.setattr(
+        login.OAuthConfig, "from_env",
+        classmethod(lambda cls: OAuthConfig(
+            "cli-test", "dummy-local-secret", config.callback_url,
+            ("docx:document", "wiki:wiki", "offline_access"),
+            oauth_mode="confidential_no_pkce",
+        )),
+    )
+    def callback_without_pkce(url, new=0):
+        params = parse_qs(urlsplit(url).query)
+        assert "code_challenge" not in params
+        assert "code_challenge_method" not in params
+        assert params["state"] and params["redirect_uri"] == [config.callback_url]
+        target = (
+            f"http://127.0.0.1:{config.callback_port}/feishu/oauth/callback"
+            f"?state={params['state'][0]}&code=sample-one-time-code"
+        )
+        with urllib.request.urlopen(target, timeout=3) as resp:
+            assert resp.status == 200
+        return True
+    monkeypatch.setattr(login.webbrowser, "open", callback_without_pkce)
+    result = login.run_feishu_reauthorization(
+        threading.Event(), startup_seconds=1, timeout_seconds=2,
+    )
+    assert result.success
+    assert len(FakeManager.instances[0].exchanges) == 1
+    assert FakeNgrok.instances[0].ended
+
+
+def test_failed_20049_gives_actionable_error_and_never_retries_code(
+    prepared, monkeypatch,
+):
+    from bridge.feishu import FeishuError
+    config = prepared
+    calls = []
+    def reject(self, code, verifier):
+        calls.append(code)
+        raise FeishuError(
+            "User OAuth failed: HTTP 400, error=invalid_grant, code=20049."
+        )
+    monkeypatch.setattr(FakeManager, "exchange_code", reject)
+
+    def deny_token_exchange(url, new=0):
+        params = parse_qs(urlsplit(url).query)
+        target = (
+            f"http://127.0.0.1:{config.callback_port}/feishu/oauth/callback"
+            f"?state={params['state'][0]}&code=sample-one-time-code"
+        )
+        with pytest.raises(urllib.error.HTTPError) as failure:
+            urllib.request.urlopen(target, timeout=3)
+        assert failure.value.code == 400
+        return True
+
+    monkeypatch.setattr(login.webbrowser, "open", deny_token_exchange)
+    with pytest.raises(RuntimeError, match="PKCE 校验失败.*confidential_no_pkce"):
+        login.run_feishu_reauthorization(
+            threading.Event(), startup_seconds=1, timeout_seconds=2,
+        )
+    assert calls == ["sample-one-time-code"]
+    assert FakeNgrok.instances[0].ended
+    assert FakeManager.instances[0].closed
+
+
 def test_expiry_message_only_reads_local_metadata(tmp_path, monkeypatch):
     from scripts import app_setup
     monkeypatch.setattr(app_setup, "read_values", lambda root: {"FEISHU_APP_ID":"cli-test"})
