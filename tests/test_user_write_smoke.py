@@ -28,7 +28,7 @@ class FakeAPI:
         assert user_access_token == "fake-user-token"
         self.calls.append(path)
         if path == "/docx/v1/documents/doc-1":
-            return {"revision_id": self.revision}
+            return {"document": {"revision_id": self.revision}}
         if path == "/docx/v1/documents/doc-1/blocks/created-1":
             content = "smoke-test" if self.result_matches else "unexpected"
             return {
