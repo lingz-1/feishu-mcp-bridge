@@ -219,7 +219,9 @@ def run_feishu_reauthorization(
             )
         deadline = time.monotonic() + timeout_seconds
         while time.monotonic() < deadline:
-            if callback.finished:
+            # Callback.finished becomes true *before* the token exchange;
+            # only report completion after the exchange has succeeded or failed.
+            if callback.finished and (callback.succeeded or callback.failure_reason is not None):
                 if callback.succeeded:
                     record = manager.store.load()
                     has_refresh = bool(record and record.refresh_token)
