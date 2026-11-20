@@ -1,3 +1,41 @@
+# 飞书 MCP 图形化管理（Windows）
+
+**日常只需要一个窗口**：启动、停止、重启、状态检查、登录自启动开关、OAuth 状态和日志。后台所需的 MCP/ngrok 管理脚本都留在程序内部，不需要用户逐一执行。
+
+## 首次打开图形界面
+
+在项目目录仅执行一次更新：
+
+```cmd
+git switch feat/chat-confirmed-wiki-deletion
+git pull origin feat/chat-confirmed-wiki-deletion
+python -m pip install -r requirements.txt
+python -m pytest -q tests
+python -m scripts.feishu_mcp_gui
+```
+
+图形界面打开后，点击 **创建桌面入口**；以后双击桌面唯一的 `Feishu-MCP-管理界面.cmd` 即可打开，无须再输入命令。
+
+窗口上：
+- **启动 / 停止 / 重启**：操作经过身份校验的本项目后台服务，不会结束无关的 Python/ngrok，也不会删除 OAuth 数据。
+- **登录 Windows 后自动启动**：按需勾选，不勾选就不会修改登录启动项。
+- **检查公网连接**：验证公开 OAuth 发现端点，不提交任何 Token 或写入飞书。
+- **刷新状态 / 打开日志**：查看后台状态或排障信息。
+
+首次切换后台管理前，**请自行停止原本手动运行的 MCP 与 ngrok CMD 窗口**。否则 8000 端口或 ngrok 域名仍被手动进程占用，界面会提示冲突并拒绝强制接管。
+
+原有 `.env`、`.secrets`、固定 MCP 域名和 Windows 系统凭据库不变。新签发的 MCP Refresh Token 闲置期限为 30 天，原先已签发令牌按原到期时间生效。
+
+## 后台与安全边界
+
+用户登录 Windows 才能自动启动；睡眠、关机、注销时无法从 ChatGPT 远程访问本机。启动器不需要管理员权限。状态的“运行中”只代表 MCP/ngrok 子进程存活，**仍应使用“检查公网连接”及 ChatGPT 的 `wiki_status` 做端到端验收**。
+
+如果手动启动 ngrok 使用非默认账号配置，请确保 `.env` 的 `NGROK_MCP_CONFIG` 指向 MCP 对应账号配置，否则可能与旧隧道抢域名。飞书重新授权的回调 ngrok 不需要常驻。
+
+详细技术说明和原有 CLI 管理功能见下方；日常无需使用 CLI。
+
+---
+
 # Windows 登录自动启动飞书 MCP（单用户）
 
 目标：当前 Windows 用户**登录后**，自动启动已授权的 MCP Server 和固定域名 ngrok 隧道；异常退出后监督程序尝试重新启动。平时不需要手动打开两个 CMD，不需要每次重新连接 ChatGPT。
