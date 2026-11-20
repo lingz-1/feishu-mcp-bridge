@@ -12,6 +12,7 @@ import zlib
 from pathlib import Path
 
 from bridge.deployment_config import ROOT
+from bridge.runtime_paths import is_frozen
 
 APP_NAME = "Feishu MCP"
 LAUNCHER_NAME = APP_NAME + ".lnk"
@@ -97,7 +98,7 @@ def _write_shortcut(*, shell, target: Path, pythonw: Path, icon: Path,
             # Never overwrite a same-named user shortcut to another program.
             if (previous.Arguments.strip() != arguments
                     or Path(previous.WorkingDirectory).resolve() != ROOT.resolve()
-                    or Path(previous.TargetPath).name.lower() != "pythonw.exe"):
+                    or Path(previous.TargetPath).resolve() != pythonw.resolve()):
                 raise FileExistsError(
                     f"Existing shortcut is not this project's entry: {target}"
                 )
@@ -143,11 +144,12 @@ def install_shortcuts(*, python: Path | None = None,
     """
     shell = _windows_shell()
     interpreter = (python or Path(sys.executable)).resolve()
-    pythonw = interpreter.with_name("pythonw.exe")
-    if not pythonw.is_file():
-        raise RuntimeError("pythonw.exe missing in the current Python environment.")
+    launcher = interpreter if is_frozen() else interpreter.with_name("pythonw.exe")
+    arguments = "" if is_frozen() else ENTRYPOINT
+    if not launcher.is_file():
+        raise RuntimeError("Feishu MCP executable or pythonw.exe is missing.")
     if any('"' in str(value) or "\n" in str(value) or "\r" in str(value)
-           for value in (pythonw, ROOT)):
+           for value in (launcher, ROOT)):
         raise ValueError("Unsafe Windows launcher path.")
 
     icon = ensure_app_icon()
@@ -158,7 +160,8 @@ def install_shortcuts(*, python: Path | None = None,
     result: list[Path] = []
     for folder in folders:
         target = folder / LAUNCHER_NAME
-        _write_shortcut(shell=shell, target=target, pythonw=pythonw, icon=icon)
+        _write_shortcut(shell=shell, target=target, pythonw=launcher,
+                        icon=icon, arguments=arguments)
         result.append(target)
 
     # Cleanup happens only after the new native shortcut(s) were saved.
