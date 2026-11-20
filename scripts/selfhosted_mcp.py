@@ -5,8 +5,9 @@ OAuth access is granted ONLY by an explicit, local-shell action:
 There is NO public approve endpoint. The remote public page cannot create a
 grant, and the SDK validates PKCE S256 at the token endpoint.
 
-This is a single-process, in-memory authorization server: restart invalidates
-registered OAuth clients and refresh tokens, requiring a new ChatGPT connection.
+ChatGPT OAuth client registrations and unexpired grants are restored from
+encrypted SQLite using a key kept in the operating system credential vault.
+Short-lived browser approvals and authorization codes still live in RAM.
 """
 from __future__ import annotations
 
