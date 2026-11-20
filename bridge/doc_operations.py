@@ -432,6 +432,73 @@ class FeishuDocService:
         }
 
 
+    def batch_replace_plain_blocks(
+        self, document_id: str, changes: list[dict], expected_revision: int
+    ) -> dict:
+        """Replace up to 20 *simple* text blocks in one revision-guarded request.
+
+        Each replacement must give the original text as an optimistic content
+        check; rich/multi-element blocks are deliberately rejected.
+        """
+        self.require_doc(document_id)
+        if not isinstance(changes, list) or not 1 <= len(changes) <= 20:
+            raise FeishuError("Batch replace accepts 1-20 simple text blocks.")
+        ids = [item.get("block_id") for item in changes if isinstance(item, dict)]
+        if len(ids) != len(changes) or len(set(ids)) != len(ids):
+            raise FeishuError("Every change needs a unique block_id.")
+        requests = []
+        self._guard_revision(document_id, expected_revision)
+        for item in changes:
+            if set(item) != {"block_id", "expected_old_text", "new_text"}:
+                raise FeishuError("Each change needs block_id, expected_old_text, new_text.")
+            block_id = validate_id(item["block_id"], "block ID")
+            validate_text(item["new_text"])
+            block = self.get_block(document_id, block_id)
+            field_name = _TEXT_FIELDS.get(block.get("block_type"))
+            if not field_name:
+                raise FeishuError("Cannot batch-replace non-text block.")
+            elements = (block.get(field_name) or {}).get("elements") or []
+            if len(elements) != 1 or not isinstance(elements[0], dict) or not isinstance(elements[0].get("text_run"), dict):
+                raise FeishuError("Cannot batch-replace a mixed/rich text block.")
+            original_run = elements[0]["text_run"]
+            if (
+                original_run.get("content") != item["expected_old_text"]
+                or any(x not in ("content", "text_element_style") for x in original_run)
+            ):
+                raise FeishuError("Batch replace expected text mismatch or unsupported style.")
+            replacement = {"content": item["new_text"]}
+            if "text_element_style" in original_run:
+                replacement["text_element_style"] = original_run["text_element_style"]
+            requests.append({
+                "block_id": block_id,
+                "update_text_elements": {"elements": [{"text_run": replacement}]},
+            })
+        result = self._write(
+            "PATCH",
+            f"/docx/v1/documents/{document_id}/blocks/batch_update",
+            json_body={"requests": requests},
+            params={
+                "document_revision_id": expected_revision,
+                "client_token": str(uuid.uuid4()),
+            },
+        )
+        return {
+            "updated_count": len(requests),
+            "revision_before": expected_revision,
+            "revision_after": result.get("document_revision_id"),
+        }
+
+    def rename_wiki_node(self, space_id: str, node_token: str, title: str) -> dict:
+        self.require_space(space_id)
+        self._check_parent(space_id, node_token)
+        self._write(
+            "POST",
+            f"/wiki/v2/spaces/{space_id}/nodes/{node_token}/update_title",
+            json_body={"title": validate_title(title)},
+        )
+        return {"renamed": True, "node_token": node_token, "title": title}
+
+
 def make_service(config: Config) -> FeishuDocService:
     from .user_oauth import OAuthConfig
     return FeishuDocService(
