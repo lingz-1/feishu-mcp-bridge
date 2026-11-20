@@ -52,6 +52,13 @@ class FakeShell:
 
 
 
+def test_scrollable_layout_sizing_keeps_controls_accessible():
+    from scripts.gui_scrolling import window_height_for_content
+    assert window_height_for_content(820, 1080) == 820
+    assert window_height_for_content(820, 700) == 590
+    assert window_height_for_content(580, 1080) == 580
+
+
 def test_gui_import_and_stopped_status_do_not_require_tk_display(monkeypatch):
     monkeypatch.setattr(gui.manage_service, "owned_supervisors", lambda: [])
     assert gui.read_status()["state"] == "stopped"
@@ -68,7 +75,7 @@ def test_gui_status_reflects_only_owned_supervisor_heartbeat(tmp_path, monkeypat
     assert "端口" in result["detail"]
     path.write_text(json.dumps({"state": "running", "at": time.time() - 150}),
                     encoding="utf-8")
-    assert gui.read_status()["state"] == "starting"
+    assert gui.read_status()["state"] == "error"
 
 
 def test_gui_shows_recent_startup_error_even_if_supervisor_quit(tmp_path, monkeypatch):
