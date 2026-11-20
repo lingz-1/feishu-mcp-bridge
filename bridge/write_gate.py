@@ -159,18 +159,18 @@ class WritePlanGate:
             args = payload["args"]
             self._validate(action, args, check_revision=True)
             methods = {
-                "append_blocks": self.service.append_blocks,
-                "replace_block": self.service.replace_plain_block,
-                "batch_replace": self.service.batch_replace_plain_blocks,
-                "delete_blocks": self.service.delete_root_blocks,
-                "create_doc": self.service.create_doc,
-                "create_wiki_doc": self.service.create_wiki_doc,
-                "rename_wiki_node": self.service.rename_wiki_node,
+                "append_blocks": "append_blocks",
+                "replace_block": "replace_plain_block",
+                "batch_replace": "batch_replace_plain_blocks",
+                "delete_blocks": "delete_root_blocks",
+                "create_doc": "create_doc",
+                "create_wiki_doc": "create_wiki_doc",
+                "rename_wiki_node": "rename_wiki_node",
             }
             return {
                 "executed": True,
                 "action": action,
-                "result": methods[action](**args),
+                "result": getattr(self.service, methods[action])(**args),
             }
         except FeishuError:
             raise
