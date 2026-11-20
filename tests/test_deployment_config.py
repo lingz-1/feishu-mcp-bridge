@@ -90,3 +90,27 @@ def test_plain_config_never_contains_token_material(configured):
     assert not hasattr(config, "access_token")
     assert not hasattr(config, "refresh_token")
     assert config.mcp_ngrok_config == configured[0]
+
+
+def test_ngrok_uses_existing_current_user_config_when_not_explicit(configured, monkeypatch):
+    monkeypatch.delenv("NGROK_MCP_CONFIG", raising=False)
+    cfg = load_deployment_config()
+    assert cfg.mcp_ngrok_config is None
+    tunnel = commands(cfg, "python")["ngrok_mcp"]
+    assert "--url=mcp.example.net" in tunnel
+    assert not any(v.startswith("--config=") for v in tunnel)
+
+
+def test_callback_tunnel_not_required_for_everyday_wiki(configured, monkeypatch):
+    monkeypatch.delenv("FEISHU_OAUTH_REDIRECT_URI", raising=False)
+    monkeypatch.delenv("NGROK_FEISHU_CONFIG", raising=False)
+    cfg = load_deployment_config()
+    assert cfg.callback_domain == ""
+    assert "ngrok_feishu" not in commands(cfg, "python")
+
+
+def test_callback_tunnel_requires_real_redirect(configured, monkeypatch):
+    monkeypatch.delenv("FEISHU_OAUTH_REDIRECT_URI", raising=False)
+    monkeypatch.setenv("FEISHU_CALLBACK_TUNNEL_ALWAYS_ON", "true")
+    with pytest.raises(FeishuError, match="requires FEISHU_OAUTH_REDIRECT_URI"):
+        load_deployment_config()
