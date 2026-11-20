@@ -188,6 +188,16 @@ python -m scripts.full_write_smoke --execute
 
 该脚本仅在本机输入 `WRITE` 后修改测试文档，连续验证追加、更新、删除和读回；失败不会自动重试。
 
+## Windows 安装版（无需 Python）
+
+**直接下载 [Feishu MCP Windows 安装包](https://github.com/lingz-1/feishu-mcp-bridge/releases/tag/windows-preview)**：选择 `FeishuMCP-Setup.exe`（推荐）或 `FeishuMCP-Portable.zip`（便携版，解压后运行 `FeishuMCP.exe`）。
+
+首次打开自动提示配置，填写飞书应用 ID/Secret、知识空间、固定 MCP HTTPS 域名及 ngrok 路径；也可点击「导入原项目配置」保留旧的加密 OAuth 记录。用户配置仅保存在本机 `%LOCALAPPDATA%\FeishuMCP\.env`，不会随升级被覆盖。
+
+**不需要 Python、pip 或 CMD 来启动 MCP。** ngrok 仍需独立安装并配置自己的账号/固定域名，飞书用户授权与官方回调设置同样需要完成。详情见 [Windows 安装版和配置向导](docs/windows-installer.md)。`git clone` 用于下载源代码，直接使用软件请下载 Release 安装包。
+
+---
+
 ### Windows 日常使用：一个图形化管理窗口
 
 Windows 当前用户登录后可自动启动本地 MCP + 固定域名 ngrok 隧道，MCP/隧道意外退出会尝试重启。**默认不强制开启自启动，由 GUI 开关控制。**
