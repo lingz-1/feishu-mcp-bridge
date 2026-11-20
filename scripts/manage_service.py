@@ -115,7 +115,23 @@ def start(*, root: Path = ROOT) -> None:
     if not is_frozen() and not Path(sys.executable).with_name("pythonw.exe").is_file():
         raise ServiceControlError("Windows pythonw.exe is required to start.")
     root.mkdir(parents=True, exist_ok=True)
-    subprocess.Popen(
+    state_dir = root / ".secrets"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    status = state_dir / "service_status.json"
+    temp = state_dir / f"service_status.launch.{os.getpid()}.tmp"
+
+    def record(state: str, reason: str) -> None:
+        record_data = {"state": state, "reason": reason, "at": time.time()}
+        try:
+            temp.write_text(json.dumps(record_data, ensure_ascii=False), encoding="utf-8")
+            os.replace(temp, status)
+        finally:
+            temp.unlink(missing_ok=True)
+
+    # Make a new attempt distinguishable from errors left by prior runs.
+    record("starting", "正在启动后台管理进程…")
+    try:
+        subprocess.Popen(
         command_for("supervisor", executable=(
             str(Path(sys.executable).with_name("pythonw.exe"))
             if not is_frozen() else sys.executable
@@ -125,7 +141,10 @@ def start(*, root: Path = ROOT) -> None:
         stderr=subprocess.DEVNULL,
         creationflags=subprocess.CREATE_NO_WINDOW,
         close_fds=True,
-    )
+        )
+    except (OSError, ValueError) as exc:
+        record("launch_failed", f"后台管理进程无法启动（{type(exc).__name__}）。请查看日志。")
+        raise ServiceControlError("Failed to launch Feishu MCP background service.") from exc
     print("Start requested. The supervisor will launch MCP and ngrok.")
 
 
