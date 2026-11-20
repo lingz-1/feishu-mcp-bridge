@@ -66,6 +66,21 @@
 
 恢复后点击「启动」，重新尝试 `wiki_find_pages` 或 `wiki_read_page`；仅看 `wiki_status` 不能验证飞书用户令牌可用。
 
+## EXE 内直接重新授权飞书（Refresh Token 到期或失效）
+
+**不再需要运行 `python -m scripts.oauth_login`，也不需要重新安装或删除 `.enc`。**
+
+1. 打开 Feishu MCP 管理界面，查看「飞书用户授权」状态。若 Refresh Token 过期、缺失，或调用知识库提示飞书授权无效，点击 **「重新授权飞书」**。
+2. 程序会检查 **`FEISHU_OAUTH_REDIRECT_URI`** 与 **`NGROK_FEISHU_CONFIG`**。两者分别代表飞书 OAuth 固定回调地址和该域名所属 ngrok 账号配置。还需保证回调地址已经登记到飞书开放平台且有相应用户读写权限。
+3. 若 `FEISHU_CALLBACK_TUNNEL_ALWAYS_ON=false`，程序仅为本次授权启动一个临时的飞书回调 ngrok 子进程；如果配置为 true，会在校验本项目后台确实运行的情况下使用其常驻回调隧道，不重复占用域名。
+4. 程序在 `127.0.0.1` 上监听回调端口，验证公网回调是否真正抵达本机，然后打开默认浏览器。用户在飞书完成授权（最长 5 分钟）；系统完成 PKCE/state 校验与一次性授权码换取。
+5. 新 Access Token 和 Refresh Token 用当前 Windows 用户的安全凭据加密后保存到 `%LOCALAPPDATA%\\FeishuMCP\\.secrets`，继续使用原 `.env`、MCP 域名、ChatGPT OAuth，不需要手动复制。
+6. 成功、失败、超时或点击 **「取消飞书授权」** 都会关闭本次创建的回调监听及 ngrok 子进程。不会结束 MCP 后台或清空现有授权。
+
+如果只是 Access Token 到期、Refresh Token 仍有效，正常知识库请求会自动刷新，无需点击重新授权。**如果 Refresh Token 已被飞书服务端撤销，本地到期时间可能仍显示有效；以实际知识库请求结果为准。**
+
+**注意：** ChatGPT 到 MCP 的 OAuth 是另一套授权。它的刷新授权失效时，需要在 ChatGPT 中重新连接并在图形界面点击「确认新连接授权」；飞书按钮不会修改 ChatGPT OAuth。调试授权时不要将完整浏览器 URL（含 state/授权码）、ngrok YAML authtoken 或加密令牌发送给别人。
+
 ## 配置及数据路径
 
 安装版程序位于当前用户目录的 `%LOCALAPPDATA%\Programs\FeishuMCP\`；配置、加密授权、状态和日志存储在**独立**的 `%LOCALAPPDATA%\FeishuMCP\`：
