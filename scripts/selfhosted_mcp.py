@@ -11,6 +11,9 @@ Restart retains existing unexpired OAuth clients and refresh grants.
 from __future__ import annotations
 
 import os
+import hashlib
+import json
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -39,6 +42,21 @@ def build_app():
     provider = LocalApprovalProvider(
         public_mcp_url=public_url, directory=directory, allow_write=allow_write
     )
+    # Local-only startup evidence: no client IDs, token values, secrets or
+    # unprotected HTTP diagnostic route. A restart must preserve registrations.
+    status = {
+        "state": "oauth_loaded",
+        "registered_clients": len(provider.clients),
+        "active_access_grants": len(provider.access),
+        "active_refresh_grants": len(provider.refresh),
+        "public_url_sha256_prefix": hashlib.sha256(public_url.encode()).hexdigest()[:16],
+        "pid": os.getpid(),
+        "started_at": time.time(),
+    }
+    status_path = directory.parent / "oauth_boot_status.json"
+    temporary = status_path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(status), encoding="utf-8")
+    os.replace(temporary, status_path)
 
     mcp = MCPServer(
         "Feishu Knowledge Bridge - Single User OAuth Wiki Workspace",
