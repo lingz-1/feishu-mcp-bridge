@@ -38,7 +38,9 @@ def main() -> int:
     print("Requested scopes:", ", ".join(record["scopes"]))
     print("Expires in seconds:", max(0, int(record["expires_at"] - time.time())))
     print("Approve ONLY if YOU just started this ChatGPT plugin connection.")
-    if input("Type APPROVE to grant read-only access: ").strip() != "APPROVE":
+    print("This is a ONE-TIME ChatGPT-to-MCP login approval, not a per-document WRITE approval.")
+    print("Access includes reading and writing if feishu:write appears above.")
+    if input("Type APPROVE to authorize this ChatGPT MCP connection: ").strip() != "APPROVE":
         print("No approval granted.")
         return 1
     if record["expires_at"] <= time.time():
