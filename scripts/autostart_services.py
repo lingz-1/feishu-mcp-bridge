@@ -7,7 +7,9 @@ file; future tray UI can surface these actionable diagnostics.
 from __future__ import annotations
 
 import json
+import secrets
 import os
+import psutil
 import subprocess
 import sys
 import time
@@ -21,6 +23,23 @@ from bridge.deployment_config import (
 STATE_DIR = ROOT / ".secrets"
 LOG_DIR = STATE_DIR / "logs"
 STATUS_FILE = STATE_DIR / "service_status.json"
+INSTANCE_FILE = STATE_DIR / "supervisor_instance.json"
+CONTROL_FILE = STATE_DIR / "supervisor_control.json"
+
+
+def _stop_requested(nonce: str) -> bool:
+    try:
+        record = json.loads(CONTROL_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if (record.get("command") != "stop" or record.get("pid") != os.getpid()
+            or record.get("nonce") != nonce
+            or not isinstance(record.get("requested_at"), (float, int))
+            or abs(time.time() - record["requested_at"]) > 30):
+        return False
+    CONTROL_FILE.unlink(missing_ok=True)
+    return True
+
 
 
 def _status(*, state: str, reason: str = "", port: int | None = None) -> None:
@@ -73,11 +92,25 @@ def supervise():
         lock.close()
         return
 
+    # Only the lock owner advertises itself as controllable. The nonce is
+    # local-only and prevents a stale request affecting the next instance.
+    nonce = secrets.token_urlsafe(32)
+    instance = {
+        "pid": os.getpid(),
+        "create_time": psutil.Process().create_time(),
+        "nonce": nonce,
+    }
+    instance_tmp = INSTANCE_FILE.with_name(f"supervisor_instance.{os.getpid()}.tmp")
+    instance_tmp.write_text(json.dumps(instance), encoding="utf-8")
+    os.replace(instance_tmp, INSTANCE_FILE)
     processes = {}
     next_start = {name: 0.0 for name in command_map}
     last_conflict = None
     try:
         while True:
+            if _stop_requested(nonce):
+                _status(state="stopping", port=config.mcp_port)
+                break
             mcp = processes.get("mcp")
             mcp_owned = mcp is not None and mcp.poll() is None
             # If some OTHER process listens on the port, refuse to launch our
@@ -91,7 +124,10 @@ def supervise():
                         port=config.mcp_port,
                     )
                 last_conflict = "mcp_port"
-                time.sleep(10)
+                for _ in range(10):
+                    if _stop_requested(nonce):
+                        return
+                    time.sleep(1)
                 continue
 
             if last_conflict:
@@ -132,6 +168,12 @@ def supervise():
         for proc in processes.values():
             if proc.poll() is None:
                 proc.terminate()
+        try:
+            saved = json.loads(INSTANCE_FILE.read_text(encoding="utf-8"))
+            if saved.get("pid") == os.getpid() and saved.get("nonce") == nonce:
+                INSTANCE_FILE.unlink(missing_ok=True)
+        except (OSError, ValueError):
+            pass
         lock.seek(0)
         msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
         lock.close()
