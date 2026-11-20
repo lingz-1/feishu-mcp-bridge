@@ -36,9 +36,9 @@ jobs:
         run: |
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name FeishuMCP `
             --icon "build/FeishuMCP.ico" `
-            --collect-all mcp `
+            --collect-data mcp `
             --collect-all keyring `
-            --collect-submodules win32com `
+            --hidden-import win32com.client `
             --hidden-import win32timezone `
             --copy-metadata mcp `
             "feishu_mcp_app.py"
