@@ -89,12 +89,12 @@ def _windows_shell():
     return win32com.client.Dispatch("WScript.Shell")
 
 
-def _write_shortcut(*, shell, target: Path, pythonw: Path, icon: Path) -> None:
+def _write_shortcut(*, shell, target: Path, pythonw: Path, icon: Path,\n                    arguments: str = ENTRYPOINT) -> None:
     if target.exists():
         try:
             previous = shell.CreateShortcut(str(target))
             # Never overwrite a same-named user shortcut to another program.
-            if (previous.Arguments.strip() != ENTRYPOINT
+            if (previous.Arguments.strip() != arguments
                     or Path(previous.WorkingDirectory).resolve() != ROOT.resolve()
                     or Path(previous.TargetPath).name.lower() != "pythonw.exe"):
                 raise FileExistsError(
@@ -107,7 +107,7 @@ def _write_shortcut(*, shell, target: Path, pythonw: Path, icon: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     item = shell.CreateShortcut(str(target))
     item.TargetPath = str(pythonw)
-    item.Arguments = ENTRYPOINT
+    item.Arguments = arguments
     item.WorkingDirectory = str(ROOT)
     item.IconLocation = str(icon) + ",0"
     item.Description = "飞书 MCP 桌面管理应用"
