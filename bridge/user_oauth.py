@@ -45,9 +45,9 @@ class OAuthConfig:
     def from_env(cls) -> "OAuthConfig":
         from dotenv import load_dotenv
         load_dotenv()
-        scopes = tuple(os.getenv(
-            "FEISHU_USER_SCOPES", "docx:document:readonly wiki:node:read"
-        ).split())
+        # No silent read-only fallback: the formal Wiki workspace needs
+        # explicitly configured document + Wiki read/write user scopes.
+        scopes = tuple(os.getenv("FEISHU_USER_SCOPES", "").split())
         config = cls(
             client_id=os.getenv("FEISHU_APP_ID", "").strip(),
             client_secret=os.getenv("FEISHU_APP_SECRET", "").strip(),
@@ -78,7 +78,11 @@ class OAuthConfig:
         if not self.scopes or len(set(self.scopes)) != len(self.scopes) or any(
             not _SAFE_SCOPE.fullmatch(scope) for scope in self.scopes
         ):
-            raise FeishuError("FEISHU_USER_SCOPES must be nonempty, valid and unique.")
+            raise FeishuError(
+                "FEISHU_USER_SCOPES must be nonempty, valid and unique. "
+                "For a read-write Wiki workspace, grant and configure "
+                "docx:document wiki:wiki offline_access."
+            )
 
 
 @dataclass(frozen=True)
