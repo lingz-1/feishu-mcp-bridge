@@ -123,6 +123,13 @@ class LocalApprovalProvider(
             )
         if not client_info.client_id or client_info.client_id in self.clients:
             raise RegistrationError(error="invalid_client_metadata")
+        # Public clients use PKCE and no shared client secret. Do not claim
+        # \"none\" in discovery while accepting incompatible DCR methods.
+        if client_info.token_endpoint_auth_method != "none" or client_info.client_secret:
+            raise RegistrationError(
+                error="invalid_client_metadata",
+                error_description="Only public PKCE clients (none) are supported.",
+            )
         # DCR clients may omit the optional scope metadata. Restrict every
         # registered client to the single read-only scope regardless.
         client_info.scope = " ".join(self.allowed_scopes)
