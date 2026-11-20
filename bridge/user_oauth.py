@@ -21,6 +21,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 
 from .feishu import FeishuError
+from .runtime_paths import ROOT
 
 AUTH_URL = "https://accounts.feishu.cn/open-apis/authen/v1/authorize"
 TOKEN_URL = "https://accounts.feishu.cn/oauth/v3/token"
@@ -44,7 +45,7 @@ class OAuthConfig:
     @classmethod
     def from_env(cls) -> "OAuthConfig":
         from dotenv import load_dotenv
-        load_dotenv()
+        load_dotenv(ROOT / ".env")
         # No silent read-only fallback: the formal Wiki workspace needs
         # explicitly configured document + Wiki read/write user scopes.
         scopes = tuple(os.getenv("FEISHU_USER_SCOPES", "").split())
@@ -105,7 +106,7 @@ class CredentialStore:
     def __init__(self, app_id: str):
         self.service = "feishu-mcp-bridge"
         self.account = "user-oauth:" + hashlib.sha256(app_id.encode()).hexdigest()[:24]
-        base = Path(__file__).resolve().parent.parent
+        base = ROOT
         self.file = base / ".secrets" / (self.account.replace(":", "_") + ".enc")
 
     def _fernet(self, *, create: bool):
