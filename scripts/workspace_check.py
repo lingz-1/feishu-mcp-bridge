@@ -31,7 +31,10 @@ def main() -> int:
         print("STOP: set FEISHU_ALLOWED_SPACE_IDS to your allowed knowledge space ID.")
         return 2
     service = make_service(config)
+    stage = "listing Wiki nodes"
     try:
+        print("Checking", len(config.allowed_space_ids), "authorized Wiki space(s)...")
+        print("Mode: user access token; read-only directory traversal.")
         workspace = WikiWorkspace(service)
         catalogue = workspace.tree()
         print("PASS: Wiki workspace reachable with saved Feishu user authorization.")
@@ -88,7 +91,20 @@ def main() -> int:
             print("Do not automatically rerun --demo; a test page may already exist.")
             return 1
     except (FeishuError, ValueError) as exc:
-        print("FAIL:", exc)
+        print(f"FAIL during {stage}: {exc}")
+        message = str(exc)
+        if "131006" in message:
+            print("HINT: Feishu denied Wiki access. Check the signed-in user's")
+            print("knowledge-space membership and parent node reading rights.")
+        elif "131005" in message:
+            print("HINT: Confirm FEISHU_ALLOWED_SPACE_IDS is a space_id,")
+            print("not a /wiki/<node_token> from the page URL.")
+        elif "999916" in message or "HTTP 403" in message:
+            print("HINT: Check Wiki USER-identity API scopes, application")
+            print("publication, and current user token grant.")
+        elif "131002" in message:
+            print("HINT: Feishu rejected the Wiki listing parameters.")
+        print("No document content was modified.")
         return 1
     finally:
         service.close()
