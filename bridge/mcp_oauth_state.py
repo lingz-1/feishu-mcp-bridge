@@ -6,6 +6,8 @@ No insecure fallback is allowed. Requires the SAME logged-in OS account.
 """
 from __future__ import annotations
 
+from contextlib import closing
+
 import hashlib
 import json
 import os
@@ -59,7 +61,7 @@ class PersistentOAuthStore:
 
     def _initialize(self):
         try:
-            with self._connect() as db:
+            with closing(self._connect()) as db, db:
                 db.execute(
                     "CREATE TABLE IF NOT EXISTS oauth_state "
                     "(id INTEGER PRIMARY KEY CHECK (id = 1), payload BLOB NOT NULL)"
@@ -71,7 +73,7 @@ class PersistentOAuthStore:
 
     def load(self) -> dict:
         try:
-            with self._connect() as db:
+            with closing(self._connect()) as db, db:
                 item = db.execute("SELECT payload FROM oauth_state WHERE id=1").fetchone()
             if item is None:
                 return {"v": 1, "clients": {}, "access": {}, "refresh": {}}
@@ -99,7 +101,7 @@ class PersistentOAuthStore:
             blob = self._fernet.encrypt(
                 json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             )
-            with self._connect() as db:
+            with closing(self._connect()) as db, db:
                 db.execute(
                     "INSERT INTO oauth_state (id, payload) VALUES (1, ?) "
                     "ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", (blob,)
