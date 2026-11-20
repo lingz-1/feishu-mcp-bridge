@@ -16,6 +16,7 @@ from bridge.config import load_config
 from bridge.doc_operations import make_service
 from bridge.feishu import FeishuError
 from scripts.feishu_smoke import parse_document_url
+from scripts.wiki_target import resolve_write_test_target
 
 
 def read_simple_text(block: dict) -> str:
@@ -37,14 +38,20 @@ def main() -> int:
         return 2
     url = os.getenv("FEISHU_WRITE_TEST_DOC_URL", "").strip()
     if not url:
-        print("STOP: Set FEISHU_WRITE_TEST_DOC_URL to a disposable /docx/ document.")
+        print("STOP: Set FEISHU_WRITE_TEST_DOC_URL to a disposable /wiki/ or /docx/ document.")
         return 2
     try:
-        kind, document_id = parse_document_url(url)
-        if kind != "docx" or document_id not in cfg.allowed_document_ids:
-            raise FeishuError("Test requires direct /docx/ and FEISHU_ALLOWED_DOCUMENT_IDS allowlist.")
+        kind, link_token = parse_document_url(url)
+        if kind == "docx" and link_token not in cfg.allowed_document_ids:
+            raise FeishuError("Direct Docx test ID must be in FEISHU_ALLOWED_DOCUMENT_IDS.")
+        if kind == "wiki" and not cfg.allowed_space_ids:
+            raise FeishuError(
+                "Wiki test requires FEISHU_ALLOWED_SPACE_IDS. "
+                "Run python -m scripts.inspect_wiki_link to find the space ID."
+            )
         print("=== End-to-end test plan ===")
-        print("Target Docx ID:", document_id)
+        print("Target link type:", kind)
+        print("Target link token:", link_token)
         print("Steps: read current revision -> append 2 unique paragraphs -> read back")
         print("       -> replace first paragraph -> verify -> delete second -> verify")
         print("Existing document blocks are never edited or deleted.")
@@ -54,12 +61,18 @@ def main() -> int:
         if not sys.stdin.isatty():
             print("STOP: An interactive terminal is required for real test writes.")
             return 2
-        if input("Type WRITE to perform this exact sequence: ").strip() != "WRITE":
-            print("Cancelled; no changes made.")
-            return 1
         service = make_service(cfg)
-        stage = "initialization"
+        stage = "resolve document link"
         try:
+            target = resolve_write_test_target(service, url)
+            document_id = target["document_id"]
+            print("Verified underlying Docx ID:", document_id)
+            if target["kind"] == "wiki":
+                print("Verified allowed Wiki space ID:", target["space_id"])
+            if input("Type WRITE to perform this exact sequence: ").strip() != "WRITE":
+                print("Cancelled; no changes made.")
+                return 1
+            stage = "initialization"
             nonce = secrets.token_hex(6)
             first = "MCP Bridge E2E " + nonce + " original"
             second = "MCP Bridge E2E " + nonce + " delete-me"
