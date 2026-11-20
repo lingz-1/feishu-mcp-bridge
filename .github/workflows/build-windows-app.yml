@@ -2,7 +2,7 @@ name: Build Windows app and installer
 
 on:
   push:
-    branches: ["feat/chat-confirmed-wiki-deletion"]
+    branches: ["main", "feat/chat-confirmed-wiki-deletion"]
   workflow_dispatch:
 
 concurrency:
@@ -112,7 +112,7 @@ jobs:
           retention-days: 30
 
       - name: Publish development installer (rolling prerelease)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref_name == 'main'
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
@@ -122,7 +122,7 @@ jobs:
           make_latest: false
           overwrite_files: true
           body: |
-            Windows single-user installation preview from branch feat/chat-confirmed-wiki-deletion.
+            Windows single-user installation preview from the default main branch.
             Latest package source commit: ${{ github.sha }}.
             Download FeishuMCP-Setup.exe or FeishuMCP-Portable.zip below.
             New users complete the in-app configuration wizard.
