@@ -154,3 +154,52 @@ def test_invalid_auth_mode_fails_closed():
     with pytest.raises(FeishuError, match="Invalid FEISHU_AUTH_MODE"):
         client.read_document("doc-1")
     client.close()
+
+
+def test_user_wiki_directory_http_403_reports_code_without_secret_or_node_ids():
+    secret = "private-token-do-not-log"
+    def forbidden(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer " + secret
+        return httpx.Response(403, json={
+            "code": 131006,
+            "msg": "private token or tenant metadata must not appear",
+        })
+    client = FeishuClient(config(), httpx.MockTransport(forbidden))
+    try:
+        with pytest.raises(FeishuError, match="Wiki list child nodes: HTTP 403, Feishu code=131006") as e:
+            client.get("/wiki/v2/spaces/space-1/nodes",
+                       user_access_token=secret, params={"page_size": 50})
+        assert secret not in str(e.value)
+        assert "space-1" not in str(e.value)
+        assert "private token or tenant" not in str(e.value)
+    finally:
+        client.close()
+
+
+def test_user_wiki_directory_error_in_http_200_is_specific():
+    def api_error(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "code": 99991672,
+            "msg": "hidden provider error text",
+        })
+    client = FeishuClient(config(), httpx.MockTransport(api_error))
+    try:
+        with pytest.raises(FeishuError, match="Wiki list child nodes: Feishu code=99991672") as e:
+            client.get("/wiki/v2/spaces/space-1/nodes",
+                       user_access_token="synthetic-token")
+        assert "hidden provider error" not in str(e.value)
+    finally:
+        client.close()
+
+
+def test_user_wiki_directory_timeout_identifies_step():
+    def timeout(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("private-proxy-password", request=request)
+    client = FeishuClient(config(), httpx.MockTransport(timeout))
+    try:
+        with pytest.raises(FeishuError, match="Wiki list child nodes: network timeout") as e:
+            client.get("/wiki/v2/spaces/space-1/nodes",
+                       user_access_token="synthetic-token")
+        assert "private-proxy-password" not in str(e.value)
+    finally:
+        client.close()
