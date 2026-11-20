@@ -187,3 +187,17 @@ python -m scripts.full_write_smoke --execute
 ```
 
 该脚本仅在本机输入 `WRITE` 后修改测试文档，连续验证追加、更新、删除和读回；失败不会自动重试。
+
+### Windows 日常使用：登录自动启动 MCP 和 ngrok
+
+完成一次性安装后，Windows 当前用户登录时自动启动本地 MCP + 固定域名 ngrok 隧道；MCP/隧道意外退出会尝试重启。桌面有开始、停止、重启、查看状态四个快捷命令。
+
+```cmd
+python -m pip install -r requirements.txt
+python -m pytest -q tests
+python -m scripts.install_autostart
+```
+
+切换到自动启动前，先自行关闭手动运行的 MCP/ngrok 窗口，避免 8000 端口和 ngrok 域名冲突。不应使用任务管理器结束无关的 Python/ngrok 进程。
+
+详细安装、配置、恢复、注销及注意事项请查看 [Windows 登录自动启动与 OAuth 免重复授权](docs/windows-login-autostart.md)。
