@@ -15,8 +15,7 @@ from urllib.parse import urlsplit
 from dotenv import load_dotenv
 
 from .feishu import FeishuError
-
-ROOT = Path(__file__).resolve().parent.parent
+from .runtime_paths import ROOT, command_for
 
 
 @dataclass(frozen=True)
@@ -85,7 +84,14 @@ def load_deployment_config(*, require_ngrok: bool = True) -> DeploymentConfig:
         raise FeishuError("MCP and Feishu callback must use different ngrok domains.")
     if os.getenv("FEISHU_ENABLED", "false").lower() != "true":
         raise FeishuError("FEISHU_ENABLED must be true for a persistent MCP.")
-    ngrok_bin = shutil.which("ngrok") if require_ngrok else "ngrok"
+    configured_ngrok = os.getenv("NGROK_EXECUTABLE", "").strip()
+    if configured_ngrok:
+        configured = Path(os.path.expandvars(configured_ngrok)).expanduser()
+        if require_ngrok and not configured.is_file():
+            raise FeishuError("NGROK_EXECUTABLE points to a missing ngrok.exe file.")
+        ngrok_bin = str(configured.resolve())
+    else:
+        ngrok_bin = shutil.which("ngrok") if require_ngrok else "ngrok"
     if not ngrok_bin:
         raise FeishuError("ngrok was not found on PATH.")
     if require_ngrok:
@@ -127,7 +133,7 @@ def is_port_in_use(port: int) -> bool:
 
 def commands(config: DeploymentConfig, python_executable: str) -> dict[str, list[str]]:
     result = {
-        "mcp": [python_executable, "-m", "scripts.selfhosted_mcp"],
+        "mcp": command_for("mcp", executable=python_executable),
         "ngrok_mcp": [
             config.ngrok_bin, "http", str(config.mcp_port),
             "--url=" + config.mcp_domain,
