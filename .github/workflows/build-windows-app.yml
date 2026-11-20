@@ -59,6 +59,13 @@ jobs:
             choco install innosetup --yes --no-progress
           }
 
+      - name: Recreate installer icon after PyInstaller cleanup
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path; from scripts.install_service_controls import ensure_app_icon; ensure_app_icon(Path('build'))"
+          if (-not (Test-Path "build/FeishuMCP.ico")) { throw "Installer icon missing." }
+          if (-not (Test-Path "dist/FeishuMCP/FeishuMCP.exe")) { throw "Compiled EXE missing." }
+
       - name: Build installable Setup.exe
         shell: pwsh
         run: |
