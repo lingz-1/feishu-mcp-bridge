@@ -93,6 +93,7 @@ def test_supervisor_rejects_stale_or_wrong_nonce(tmp_path, monkeypatch):
 def test_desktop_installer_creates_only_one_gui_entry(tmp_path):
     python = tmp_path / "python.exe"
     python.write_bytes(b"")
+    (tmp_path / "pythonw.exe").write_bytes(b"")
     output = tmp_path / "desktop"
     links = install_shortcuts(python=python, destination=output)
     assert len(links) == 1
@@ -107,6 +108,7 @@ def test_desktop_installer_creates_only_one_gui_entry(tmp_path):
 def test_desktop_installer_only_removes_recognized_legacy_shortcuts(tmp_path):
     python = tmp_path / "python.exe"
     python.write_bytes(b"")
+    (tmp_path / "pythonw.exe").write_bytes(b"")
     desktop = tmp_path / "desktop"
     desktop.mkdir()
     known = desktop / "Start-Feishu-MCP.cmd"
