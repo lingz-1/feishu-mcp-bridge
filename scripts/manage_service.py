@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import json
+import ntpath
 import subprocess
 import sys
 import time
@@ -27,7 +28,7 @@ def supervisor_matches(process: psutil.Process, root: Path = ROOT) -> bool:
         current = psutil.Process()
         if process.pid == current.pid or process.username() != current.username():
             return False
-        executable = Path(process.exe()).name.lower()
+        executable = ntpath.basename(process.exe()).lower()
         if executable not in ("python.exe", "pythonw.exe"):
             return False
         if Path(process.cwd()).resolve() != root.resolve():
