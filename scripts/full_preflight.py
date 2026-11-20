@@ -46,6 +46,26 @@ def main() -> int:
             if not lifetime["refresh_token_present"]:
                 print("ACTION: To avoid logging in every ~2h, add user scope offline_access,")
                 print("publish it and reauthorize once; no cloud-doc scopes need to be reconfigured.")
+            wiki_directory_scopes = {"wiki:wiki", "wiki:wiki:readonly"}
+            configured_wiki = wiki_directory_scopes.intersection(config.scopes)
+            granted_wiki = wiki_directory_scopes.intersection(scopes)
+            if scopes:
+                if not granted_wiki:
+                    print("WARN: saved USER token lacks Wiki DIRECTORY scope.")
+                    print("Required: wiki:wiki:readonly (read) or wiki:wiki (manage).")
+                    print("wiki:node:read alone is NOT enough to list Wiki directories.")
+                    if not configured_wiki:
+                        print("ACTION: add the enabled Wiki scope to FEISHU_USER_SCOPES.")
+                    print("ACTION: re-run python -m scripts.oauth_login once after")
+                    print("confirming that USER scope is enabled and published.")
+                else:
+                    print("PASS: saved token contains Wiki directory scope:",
+                          ", ".join(sorted(granted_wiki)))
+            else:
+                print("WARN: provider returned no scope string; cannot verify Wiki permissions.")
+            if "wiki:wiki" not in scopes:
+                print("INFO: Wiki page creation/management may require wiki:wiki;")
+                print("check this before enabling direct Wiki writes.")
             if scopes and "docx:document" not in scopes:
                 print("WARN: saved token does not list docx:document write scope.")
                 print("After publishing new USER scopes, re-run python -m scripts.oauth_login once.")
