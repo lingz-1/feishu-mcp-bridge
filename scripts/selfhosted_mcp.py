@@ -96,8 +96,6 @@ def build_app():
     security = TransportSecuritySettings(
         allowed_hosts=[
             host,
-            "127.0.0.1:8000",
-            "localhost:8000",
             f"127.0.0.1:{config.port}",
             f"localhost:{config.port}",
         ],
