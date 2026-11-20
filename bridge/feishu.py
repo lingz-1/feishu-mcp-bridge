@@ -17,6 +17,35 @@ class FeishuError(Exception):
     """Safe, user-readable API failure (never embeds tokens or secrets)."""
 
 
+def _operation_name(path: str) -> str:
+    """Constant operation names only: never expose internal Docx/Wiki IDs."""
+    if path.startswith("/wiki/v2/spaces/") and path.endswith("/nodes"):
+        return "Wiki list child nodes"
+    if path == "/wiki/v2/spaces/get_node":
+        return "Wiki get node"
+    if path == "/wiki/v2/spaces":
+        return "Wiki list spaces"
+    if path.startswith("/wiki/v2/spaces/"):
+        return "Wiki space operation"
+    if path.startswith("/docx/v1/documents/"):
+        return "Docx read"
+    return "Feishu OpenAPI GET"
+
+
+def _platform_code(payload: object) -> str:
+    """Only numeric codes, never raw msg, request data or provider diagnostics."""
+    if isinstance(payload, dict) and type(payload.get("code")) is int:
+        return str(payload["code"])
+    return "unavailable"
+
+
+def _safe_json(response: httpx.Response) -> object:
+    try:
+        return response.json()
+    except ValueError:
+        return None
+
+
 class FeishuClient:
     AUTH_URL = "https://accounts.feishu.cn/oauth/v3/token"
     LEGACY_AUTH_URL = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
@@ -137,21 +166,44 @@ class FeishuClient:
             if not user_access_token:
                 raise FeishuError("User token must be nonempty.")
             token = user_access_token
+        operation = _operation_name(path)
         try:
             response = self.http.get(
                 self.API_URL + path,
                 params=params,
                 headers={"Authorization": f"Bearer {token}"},
             )
-            response.raise_for_status()
-            payload = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise FeishuError("Feishu OpenAPI request failed; check permissions, resource access, or network.") from exc
+        except httpx.TimeoutException as exc:
+            raise FeishuError(f"{operation}: network timeout. Check access to open.feishu.cn.") from exc
+        except httpx.ConnectError as exc:
+            detail = str(exc).lower()
+            if "certificate_verify_failed" in detail or "certificate verify failed" in detail:
+                raise FeishuError(f"{operation}: TLS certificate verification failed.") from exc
+            raise FeishuError(f"{operation}: connection failed; check network or proxy.") from exc
+        except httpx.RequestError as exc:
+            raise FeishuError(
+                f"{operation}: HTTP transport error ({type(exc).__name__})."
+            ) from exc
+        payload = _safe_json(response)
+        if response.status_code >= 400:
+            raise FeishuError(
+                f"{operation}: HTTP {response.status_code}, "
+                f"Feishu code={_platform_code(payload)}. "
+                "For Wiki listing, check Wiki user scope and knowledge-space membership."
+            )
         if not isinstance(payload, dict):
-            raise FeishuError("Unexpected Feishu API response.")
+            raise FeishuError(f"{operation}: invalid or non-JSON API response.")
         if payload.get("code") != 0:
-            raise FeishuError(f"Feishu OpenAPI returned error code {payload.get('code')}. Check API scope and document permissions.")
-        return payload.get("data") or {}
+            raise FeishuError(
+                f"{operation}: Feishu code={_platform_code(payload)}. "
+                "Check the Wiki permission, space membership and authorized user."
+            )
+        data = payload.get("data")
+        if data is None:
+            return {}
+        if not isinstance(data, dict):
+            raise FeishuError(f"{operation}: unexpected data response type.")
+        return data
 
     def require_space(self, space_id: str) -> None:
         if not space_id or space_id not in self.config.allowed_space_ids:
