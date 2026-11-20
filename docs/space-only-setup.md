@@ -1,3 +1,37 @@
+## 目录读取权限（99991679 的排查）
+
+**知识空间只配置 space_id，并不代表当前用户令牌已经获准读取整个知识库的目录。** 飞书的 `/wiki/v2/spaces/{space_id}/nodes` 接口要求用户身份具有 **`wiki:wiki:readonly`（查看知识库）或 `wiki:wiki`（查看、编辑和管理知识库）**。仅授权 `wiki:node:read` 可能能够解析单页，但不足以列出完整知识库目录。
+
+先在本机执行：
+
+```cmd
+python -m scripts.full_preflight
+```
+
+核对输出的 **Saved token scope list**。如果缺少 `wiki:wiki:readonly` 和 `wiki:wiki`，先确认飞书开放平台**用户身份权限**中对应权限已开通、发布；然后把实际已开通的 Scope 添加到已有 `FEISHU_USER_SCOPES`，保留你的 Docx 编辑权限和 `offline_access`。例如，在已开通 `wiki:wiki` 的情况下：
+
+```dotenv
+FEISHU_USER_SCOPES=docx:document wiki:wiki offline_access
+```
+
+**配置权限后需按原来的 8765 端口 OAuth 流程重新授权一次，旧令牌不能自行扩大 Scope：**
+
+```cmd
+ngrok http 8765
+```
+
+另一个终端：
+
+```cmd
+python -m scripts.oauth_login
+python -m scripts.full_preflight
+python -m scripts.workspace_check
+```
+
+如果你只开通了 `wiki:wiki:readonly`，应将该 Scope 添加进去；知识空间目录浏览与 Docx 正文修改能力是两类权限，**创建/重命名 Wiki 页面还需相应写入 Scope**。不必重新创建应用、重新查询文档 ID、修改知识空间 ID，也不必更换已有 7 天 `offline_access` 刷新机制。若只是 scope 重新授权，刷新凭证会由飞书重新签发并保存。
+
+---
+
 # 飞书 MCP：知识空间模式（推荐）
 
 本模式面向“在 ChatGPT 里直接管理飞书面试问答知识库”。**仅授权知识空间，不为每篇文档配置 ID/URL，也不为普通修改逐次使用终端确认。**
