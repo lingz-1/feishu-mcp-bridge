@@ -85,6 +85,7 @@ class FeishuDocService:
     client: FeishuClient
     allowed_folder_tokens: frozenset[str] = field(default_factory=frozenset)
     created_document_ids: set[str] = field(default_factory=set)
+    verified_wiki_document_ids: set[str] = field(default_factory=set)
 
     def __post_init__(self):
         if not self.allowed_folder_tokens:
@@ -106,6 +107,7 @@ class FeishuDocService:
         if (
             doc_id not in self.config.allowed_document_ids
             and doc_id not in self.created_document_ids
+            and doc_id not in self.verified_wiki_document_ids
         ):
             raise FeishuError("Document ID is not in FEISHU_ALLOWED_DOCUMENT_IDS.")
         return doc_id
@@ -207,6 +209,9 @@ class FeishuDocService:
         if node.get("obj_type") != "docx":
             raise FeishuError("Wiki node is not a modern Docx.")
         doc_id = validate_id(node.get("obj_token"), "Wiki Docx object ID")
+        # An allowed Wiki space authorizes its verified underlying Docx objects.
+        # No arbitrary doc ID is added without a successful node-space check.
+        self.verified_wiki_document_ids.add(doc_id)
         return {
             "document_id": doc_id,
             "space_id": node["space_id"],
