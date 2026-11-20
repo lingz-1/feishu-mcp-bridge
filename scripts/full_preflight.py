@@ -13,7 +13,7 @@ from bridge.config import load_config
 from bridge.doc_operations import make_service
 from bridge.feishu import FeishuError
 from bridge.user_oauth import OAuthConfig, UserTokenManager
-from scripts.feishu_smoke import parse_document_url
+from scripts.wiki_target import resolve_write_test_target
 
 
 def main() -> int:
@@ -45,11 +45,11 @@ def main() -> int:
             if cfg.allowed_document_ids:
                 print("PASS: Docx allowlist configured (count:", len(cfg.allowed_document_ids), ").")
             else:
-                print("WARN: no Docx allowlist. Only exact FEISHU_DOC_URL can be read in test tool.")
+                print("INFO: no direct Docx allowlist. Wiki documents can be accessed after verifying allowed space.")
             if cfg.allowed_space_ids:
                 print("PASS: Wiki spaces allowlisted (count:", len(cfg.allowed_space_ids), ").")
             else:
-                print("INFO: Wiki operations are disabled until FEISHU_ALLOWED_SPACE_IDS set.")
+                print("INFO: Wiki operations require FEISHU_ALLOWED_SPACE_IDS; use inspect_wiki_link to discover it.")
             print(
                 "MCP write plans:",
                 "enabled (local approval required)" if os.getenv(
@@ -66,12 +66,14 @@ def main() -> int:
         if not url:
             print("FAIL: --live needs FEISHU_WRITE_TEST_DOC_URL.")
             return 1
-        kind, doc_id = parse_document_url(url)
-        if kind != "docx" or doc_id not in cfg.allowed_document_ids:
-            print("FAIL: --live requires direct allowlisted /docx/ test document.")
-            return 1
         service = make_service(cfg)
         try:
+            target = resolve_write_test_target(service, url)
+            doc_id = target["document_id"]
+            if target["kind"] == "wiki":
+                print("PASS: Wiki node belongs to allowlisted knowledge space.")
+                print("Resolved space_id:", target["space_id"])
+                print("Resolved underlying document_id:", doc_id)
             info = service.get_meta(doc_id)
             print("PASS: live user-authenticated metadata GET.")
             print("Document ID allowlisted:", info.get("document_id") == doc_id)
