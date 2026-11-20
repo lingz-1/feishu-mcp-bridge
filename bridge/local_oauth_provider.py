@@ -100,7 +100,9 @@ class LocalApprovalProvider(
             for k, v in restored["refresh"].items()
             if v.get("expires_at") is None or v["expires_at"] > now
         }
-        self._save_state()
+        # Loading must NOT rewrite the database: a restart is read-only until
+        # an actual registration/token change. This also protects on-disk
+        # client records during startup diagnostics.
 
     def _save_state(self) -> None:
         self.state_store.save(
@@ -125,7 +127,11 @@ class LocalApprovalProvider(
         # registered client to the single read-only scope regardless.
         client_info.scope = " ".join(self.allowed_scopes)
         self.clients[client_info.client_id] = client_info
-        self._save_state()
+        try:
+            self._save_state()
+        except Exception:
+            self.clients.pop(client_info.client_id, None)
+            raise
 
     def _cleanup(self) -> None:
         now = time.time()
@@ -273,7 +279,12 @@ class LocalApprovalProvider(
             resource=resource,
             subject="local-owner",
         )
-        self._save_state()
+        try:
+            self._save_state()
+        except Exception:
+            self.access.pop(access, None)
+            self.refresh.pop(refresh, None)
+            raise
         return OAuthToken(
             access_token=access,
             token_type="Bearer",
@@ -290,7 +301,12 @@ class LocalApprovalProvider(
             raise TokenError(error="invalid_grant")
         if existing.expires_at <= time.time():
             raise TokenError(error="invalid_grant")
-        return self._issue(existing.client_id, existing.scopes, existing.resource or "")
+        try:
+            return self._issue(existing.client_id, existing.scopes, existing.resource or "")
+        except Exception:
+            # A failed persistent write must not burn a one-use auth code.
+            self.codes[authorization_code.code] = existing
+            raise
 
     async def load_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: str
@@ -307,10 +323,9 @@ class LocalApprovalProvider(
         refresh_token: RefreshToken,
         scopes: list[str],
     ) -> OAuthToken:
-        item = self.refresh.pop(refresh_token.token, None)
+        item = self.refresh.get(refresh_token.token)
         if item is None or item.client_id != client.client_id:
             raise TokenError(error="invalid_grant")
-        self._save_state()  # persist consumption before any replacement token is issued
         if item.expires_at is not None and item.expires_at <= int(time.time()):
             raise TokenError(error="invalid_grant")
         scope = scopes or item.scopes
@@ -320,7 +335,15 @@ class LocalApprovalProvider(
             or not set(scope).issubset(set(self.allowed_scopes))
         ):
             raise TokenError(error="invalid_scope")
-        return self._issue(item.client_id, list(scope), item.resource or "")
+        # A single durable snapshot transitions old -> new grants. Never
+        # persist consumption separately, which can strand a client if disk
+        # IO fails between two saves.
+        self.refresh.pop(refresh_token.token, None)
+        try:
+            return self._issue(item.client_id, list(scope), item.resource or "")
+        except Exception:
+            self.refresh[refresh_token.token] = item
+            raise
 
     async def load_access_token(self, token: str) -> AccessToken | None:
         self._cleanup()
