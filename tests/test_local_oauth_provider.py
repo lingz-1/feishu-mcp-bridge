@@ -152,3 +152,46 @@ def test_expired_approval_cannot_grant_access(tmp_path):
     (provider.directory / (ticket + ".approved")).write_text("approved\n")
     assert provider.complete_approval(ticket) is None
     assert not provider.codes
+
+
+def test_owner_can_grant_both_read_and_write_only_when_write_mode_enabled(tmp_path):
+    provider = LocalApprovalProvider(
+        public_mcp_url=MCP_URL, directory=tmp_path / "owner",
+        allow_write=True,
+    )
+    client = make_client()
+    asyncio.run(provider.register_client(client))
+    assert client.scope == "feishu:read feishu:write"
+    params = make_params()
+    params.scopes = ["feishu:read", "feishu:write"]
+    url = asyncio.run(provider.authorize(client, params))
+    ticket = parse_qs(urlsplit(url).query)["ticket"][0]
+    (provider.directory / (ticket + ".approved")).write_text("approved\\n")
+    returned = provider.complete_approval(ticket)
+    code = parse_qs(urlsplit(returned).query)["code"][0]
+    record = asyncio.run(provider.load_authorization_code(client, code))
+    assert "feishu:write" in record.scopes
+    grant = asyncio.run(provider.exchange_authorization_code(client, record))
+    token = asyncio.run(provider.load_access_token(grant.access_token))
+    assert token.scopes == ["feishu:read", "feishu:write"]
+    assert "feishu:write" in grant.scope.split()
+    refresh = asyncio.run(provider.load_refresh_token(client, grant.refresh_token))
+    refreshed = asyncio.run(provider.exchange_refresh_token(client, refresh, token.scopes))
+    assert "feishu:write" in refreshed.scope.split()
+
+
+def test_read_only_oauth_cannot_escalate_to_write_on_refresh(tmp_path):
+    provider, client = setup(tmp_path)
+    url = asyncio.run(provider.authorize(client, make_params()))
+    ticket = parse_qs(urlsplit(url).query)["ticket"][0]
+    (provider.directory / (ticket + ".approved")).write_text("approved\\n")
+    redirect = provider.complete_approval(ticket)
+    code = parse_qs(urlsplit(redirect).query)["code"][0]
+    record = asyncio.run(provider.load_authorization_code(client, code))
+    grant = asyncio.run(provider.exchange_authorization_code(client, record))
+    refresh = asyncio.run(provider.load_refresh_token(client, grant.refresh_token))
+    with pytest.raises(TokenError) as exc:
+        asyncio.run(provider.exchange_refresh_token(
+            client, refresh, ["feishu:read", "feishu:write"]
+        ))
+    assert exc.value.error == "invalid_scope"
