@@ -95,7 +95,7 @@ def test_clickable_launchers_contain_only_project_commands(tmp_path):
     python.write_bytes(b"")
     output = tmp_path / "desktop"
     links = install_shortcuts(python=python, destination=output)
-    assert len(links) == 4
+    assert len(links) == 5
     restart = (output / "Restart-Feishu-MCP.cmd").read_text()
     assert "scripts.manage_service restart" in restart
     assert "taskkill" not in restart.lower()

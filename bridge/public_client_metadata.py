@@ -35,7 +35,10 @@ def install_public_client_metadata(app, *, issuer_url: str,
     async def public_metadata(request):
         return JSONResponse(
             metadata.model_dump(mode="json", exclude_none=True),
-            headers={"Cache-Control": "no-store"},
+            headers={
+                "Cache-Control": "no-store",
+                "X-Feishu-Bridge-Metadata": "public-pkce-v2",
+            },
         )
 
     # Only GET is replaced. OPTIONS and all other OAuth routes remain the SDK's.
