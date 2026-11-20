@@ -80,9 +80,11 @@ def supervise():
     command_map = commands(config, sys.executable)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     lock = open(STATE_DIR / "autostart.lock", "a+b")
-    lock.seek(0)
-    if lock.read(1) == b"":
-        lock.seek(0)
+    # CRITICAL on Windows: reading the byte locked by another supervisor
+    # can raise PermissionError before LK_NBLCK is attempted. Inspect the
+    # file length instead and never read a locked byte.
+    lock.seek(0, os.SEEK_END)
+    if lock.tell() == 0:
         lock.write(b"x")
         lock.flush()
     lock.seek(0)
