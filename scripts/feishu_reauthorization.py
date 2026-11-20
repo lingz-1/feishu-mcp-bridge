@@ -126,6 +126,35 @@ def _terminate_owned_tunnel(process: subprocess.Popen | None) -> None:
         pass
 
 
+def explain_feishu_oauth_error(reason: str, *, mode: str) -> str:
+    """Provide safe, actionable errors; never display a code, verifier or token."""
+    if "code=20049" in reason:
+        if mode == "pkce_s256":
+            return (
+                "飞书错误 20049：PKCE 校验失败。授权码与 code_verifier 未通过匹配。"
+                "请打开「配置 .env」核对飞书 OAuth 授权模式（默认 pkce_s256）。"
+                "对于带 App Secret 的飞书机密客户端，确认应用授权配置后，"
+                "可明确选择 confidential_no_pkce 再发起一次全新授权。"
+                "不会自动降级，也不能重复使用这次失败的授权码。"
+            )
+        return (
+            "飞书错误 20049：PKCE 校验失败。当前选择的是机密客户端无 PKCE 模式，"
+            "请核对实际打开的是否是本次授权页面，以及应用是否仍要求 PKCE；"
+            "请重新发起授权，不要刷新或重放旧回调。"
+        )
+    if any(f"code={code}" in reason for code in (20003, 20004, 20065)):
+        return (
+            "飞书授权码不存在、已过期或已使用。请重新点击「重新授权飞书」"
+            "生成新的授权码，不要刷新或重用之前的浏览器回调。"
+        )
+    if "code=20071" in reason:
+        return (
+            "飞书错误 20071：授权时使用的回调地址与换取令牌时不一致。"
+            "请检查 .env 的 FEISHU_OAUTH_REDIRECT_URI 和飞书开放平台的回调登记。"
+        )
+    return reason
+
+
 def run_feishu_reauthorization(
     cancel: threading.Event,
     *,
@@ -235,9 +264,10 @@ def run_feishu_reauthorization(
                     return FeishuLoginResult(
                         success=True, has_refresh=has_refresh, message=detail
                     )
-                raise RuntimeError(
-                    callback.failure_reason or "飞书授权未成功，请重新尝试。"
-                )
+                raise RuntimeError(explain_feishu_oauth_error(
+                    callback.failure_reason or "飞书授权未成功，请重新尝试。",
+                    mode=oauth.oauth_mode,
+                ))
             if cancel.is_set():
                 return FeishuLoginResult(False, cancelled=True, message="已取消飞书授权。")
             if tunnel is not None and tunnel.poll() is not None:
