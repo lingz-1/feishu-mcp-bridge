@@ -114,7 +114,7 @@ def workspace():
 def test_discovers_nested_wiki_paths_without_any_doc_ids():
     w = workspace()
     data = w.tree()
-    assert data["total_matches"] == 5 - 1  # shortcut excluded
+    assert data["total_matches"] == 5  # six pages minus one off-space shortcut
     assert "Java/线程池" in [e["path"] for e in data["items"]]
     assert "Python/线程池" in [e["path"] for e in data["items"]]
     assert "Offsite shortcut" not in str(data)
