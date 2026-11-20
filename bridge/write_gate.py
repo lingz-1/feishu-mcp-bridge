@@ -101,9 +101,37 @@ class WritePlanGate:
             if check_revision:
                 s._check_parent(args["space_id"], args["node_token"])
 
-    def prepare(self, action: str, args: dict) -> dict:
+    def _validate_wiki_boundary(self, args: dict, binding: dict | None):
+        if binding is None:
+            return
+        if not isinstance(binding, dict) or set(binding) != {
+            "space_id", "node_token", "document_id"
+        }:
+            raise FeishuError("Invalid Wiki write boundary metadata.")
+        space = validate_id(binding["space_id"], "Wiki space ID")
+        node_token = validate_id(binding["node_token"], "Wiki node token")
+        document = validate_id(binding["document_id"], "Wiki document ID")
+        if document != args.get("document_id"):
+            raise FeishuError("Wiki write plan target does not match its document.")
+        self.service.require_space(space)
+        raw = self.service._get(
+            "/wiki/v2/spaces/get_node", {"token": node_token}
+        ).get("node") or {}
+        if (
+            raw.get("space_id") != space
+            or raw.get("obj_type") != "docx"
+            or raw.get("obj_token") != document
+            or raw.get("origin_space_id")
+            or raw.get("origin_node_token")
+        ):
+            raise FeishuError(
+                "Wiki page moved or changed identity since approval; deletion denied."
+            )
+
+    def prepare(self, action: str, args: dict, *, wiki_binding: dict | None = None) -> dict:
         self._require_writes()
         self._validate(action, args, check_revision=True)
+        self._validate_wiki_boundary(args, wiki_binding)
         if len(json.dumps(args, ensure_ascii=False)) > 200000:
             raise FeishuError("Write plan too large.")
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -114,6 +142,7 @@ class WritePlanGate:
             "plan_id": plan_id,
             "action": action,
             "args": args,
+            "wiki_binding": wiki_binding,
             "created_at": now,
             "expires_at": now + _TTL,
         }
@@ -157,6 +186,7 @@ class WritePlanGate:
             file.unlink(missing_ok=True)
             action = payload["action"]
             args = payload["args"]
+            self._validate_wiki_boundary(args, payload.get("wiki_binding"))
             self._validate(action, args, check_revision=True)
             methods = {
                 "append_blocks": "append_blocks",
