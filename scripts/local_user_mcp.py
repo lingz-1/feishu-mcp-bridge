@@ -7,7 +7,7 @@ from __future__ import annotations
 from mcp.server.mcpserver import MCPServer
 from bridge.config import load_config
 from bridge.feishu import FeishuError
-from bridge.mcp_tools_full import install_document_tools
+from bridge.mcp_workspace_tools import install_workspace_tools
 from bridge.doc_operations import make_service
 
 
@@ -16,8 +16,8 @@ def main():
     if not config.enabled:
         raise SystemExit("Set FEISHU_ENABLED=true only in this trusted local environment.")
     service = make_service(config)
-    mcp = MCPServer("Feishu Knowledge Bridge - Local Read Only")
-    install_document_tools(mcp, service, require_http_auth=False)
+    mcp = MCPServer("Feishu Knowledge Bridge - Wiki Workspace")
+    install_workspace_tools(mcp, service, require_http_auth=False)
     mcp.run(transport="stdio")
 
 
