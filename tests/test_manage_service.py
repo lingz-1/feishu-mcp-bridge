@@ -133,10 +133,8 @@ def _fake_app_shortcuts(tmp_path, monkeypatch):
     startup = tmp_path / "startup"
     shell = FakeShell(desktop, startmenu, startup)
     monkeypatch.setattr(app, "_windows_shell", lambda: shell)
-    monkeypatch.setattr(
-        app, "ensure_app_icon",
-        lambda directory=None: app_icon(tmp_path),
-    )
+    original_icon = app.ensure_app_icon
+    monkeypatch.setattr(app, "ensure_app_icon", lambda directory=None: original_icon(tmp_path / "app_data"))
     python = tmp_path / "python.exe"
     python.write_bytes(b"")
     (tmp_path / "pythonw.exe").write_bytes(b"")
@@ -152,7 +150,7 @@ def test_native_app_shortcut_is_lnk_without_command_window(tmp_path, monkeypatch
     app, shell, python, desktop, _, _ = _fake_app_shortcuts(tmp_path, monkeypatch)
     result = app.install_shortcuts(python=python, destination=desktop)
     assert len(result) == 1
-    assert result[0].name == "飞书 MCP.lnk"
+    assert result[0].name == "Feishu MCP.lnk"
     assert result[0].exists()
     saved = shell.saved[str(result[0])]
     assert saved["arguments"] == "-m scripts.feishu_mcp_gui"
@@ -166,14 +164,14 @@ def test_native_app_has_desktop_and_start_menu_entries(tmp_path, monkeypatch):
     app, shell, python, desktop, startmenu, _ = _fake_app_shortcuts(tmp_path, monkeypatch)
     paths = app.install_shortcuts(python=python)
     assert len(paths) == 2
-    assert paths == [desktop / "飞书 MCP.lnk", startmenu / "飞书 MCP.lnk"]
+    assert paths == [desktop / "Feishu MCP.lnk", startmenu / "Feishu MCP.lnk"]
     assert all(path.is_file() for path in paths)
 
 
 def test_app_shortcut_refuses_foreign_same_named_lnk(tmp_path, monkeypatch):
     app, shell, python, desktop, _, _ = _fake_app_shortcuts(tmp_path, monkeypatch)
     desktop.mkdir()
-    foreign = desktop / "飞书 MCP.lnk"
+    foreign = desktop / "Feishu MCP.lnk"
     foreign.write_bytes(b"other user's shortcut")
     shell.saved[str(foreign)] = {
         "target": str(tmp_path / "other.exe"),
@@ -212,7 +210,7 @@ def test_native_app_icon_is_valid_and_stable(tmp_path):
     path = ensure_app_icon(tmp_path / "app")
     raw = path.read_bytes()
     assert raw[:4] == bytes.fromhex("00000100")
-    assert b"\\x89PNG\\r\\n\\x1a\\n" in raw
+    assert bytes.fromhex("89504e470d0a1a0a") in raw
     assert ensure_app_icon(tmp_path / "app").read_bytes() == raw
 
 
@@ -223,7 +221,7 @@ def test_real_windows_shortcut_roundtrip(tmp_path):
     python = tmp_path / "python.exe"
     python.write_bytes(b"")
     (tmp_path / "pythonw.exe").write_bytes(b"")
-    target = tmp_path / "shortcut" / "飞书 MCP.lnk"
+    target = tmp_path / "shortcut" / "Feishu MCP.lnk"
     app._write_shortcut(shell=shell, target=target,
                         pythonw=tmp_path / "pythonw.exe",
                         icon=app.ensure_app_icon(tmp_path / "icon"))
