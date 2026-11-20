@@ -256,3 +256,32 @@ def test_no_partial_selection_if_wiki_pagination_repeats():
     w.service._get = infinite_page
     with pytest.raises(FeishuError, match="pagination did not advance"):
         w.tree()
+
+
+def test_slash_in_page_title_uses_safe_relative_path_not_failure():
+    w = workspace()
+    unusual = node("space-1", "slash", "Java/JVM", "doc-slash", parent="java")
+    w.service.children[("space-1", "java")].append(unusual)
+    w.service.nodes["slash"] = unusual
+    entries = w.tree()["items"]
+    assert "Java/Java%2FJVM" in [x["path"] for x in entries]
+    assert w.read("Java/Java%2FJVM")["content"] == "This is doc-slash"
+
+
+def test_different_pages_with_same_title_as_path_are_ambiguous():
+    w = workspace()
+    # One root page whose literal title is Java/线程池 and a nested page
+    # Java -> 线程池 must not lead to an invisible unsafe precedence rule.
+    same = node("space-1", "slash-top", "Java/线程池", "doc-other")
+    w.service.children[("space-1", "")].append(same)
+    w.service.nodes["slash-top"] = same
+    with pytest.raises(FeishuError, match="Ambiguous Wiki"):
+        w.read("Java/线程池")
+
+
+def test_create_does_not_duplicate_page_in_same_parent(monkeypatch):
+    monkeypatch.setenv("FEISHU_MCP_WRITE_ENABLED", "true")
+    w = workspace()
+    with pytest.raises(FeishuError, match="already exists"):
+        w.create("线程池", parent_path="Java", markdown="不应该被写入")
+    assert not any(x[0] == "create" for x in w.service.changes)
