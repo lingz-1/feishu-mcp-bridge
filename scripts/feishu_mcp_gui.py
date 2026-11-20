@@ -21,6 +21,7 @@ from scripts import install_autostart, install_service_controls, manage_service
 from scripts.install_service_controls import ensure_app_icon
 from scripts.gui_oauth_approval import get_pending_login, approve_pending_login
 from scripts.app_setup import read_values, config_issues, open_config_wizard
+from scripts.oauth_recovery import preview_old_oauth, restore_old_oauth
 from scripts.gui_scrolling import ScrollablePane, window_height_for_content
 
 STATE_FILE = ROOT / ".secrets" / "service_status.json"
@@ -158,7 +159,7 @@ def main() -> None:
         raise SystemExit("Feishu MCP GUI requires Windows.")
     enable_windows_dpi_awareness()
     import tkinter as tk
-    from tkinter import messagebox
+    from tkinter import messagebox, filedialog
 
     try:
         import ctypes
@@ -374,6 +375,50 @@ def main() -> None:
         except Exception as exc:
             messagebox.showerror("创建桌面入口失败", str(exc))
 
+    def recover_old_oauth():
+        # Safe, opt-in migration after the new EXE was already configured:
+        # neither .env nor any existing active OAuth grants can be overwritten.
+        selected = filedialog.askopenfilename(
+            parent=window, title="选择旧版项目的 .env（恢复 ChatGPT OAuth）",
+            filetypes=[("环境配置", ".env"), ("所有文件", "*.*")]
+        )
+        if not selected:
+            return
+        try:
+            preview = preview_old_oauth(Path(selected))
+            if preview.has_target_registrations:
+                messagebox.showwarning(
+                    "已存在 OAuth 客户端",
+                    "当前新版授权数据库已包含客户端或令牌。为避免覆盖，"
+                    "不会自动恢复旧数据库。", parent=window,
+                )
+                return
+            if not messagebox.askyesno(
+                "确认恢复旧版 ChatGPT OAuth",
+                f"旧版找到 {preview.client_count} 个已注册客户端、"
+                f"{preview.active_refresh_count} 个有效刷新授权。\\n\\n"
+                "只恢复 ChatGPT OAuth 客户端和令牌；"
+                "不会更改 .env、ngrok 或飞书授权。\\n"
+                "必须先停止本机 MCP 后台服务；已有授权绝不覆盖。\\n\\n"
+                "确定执行恢复吗？",
+                parent=window,
+            ):
+                return
+            recovered = restore_old_oauth(Path(selected))
+            message_var.set(
+                f"已恢复 {recovered.client_count} 个 ChatGPT OAuth 客户端。"
+                "请点击「启动」让 MCP 加载授权，再测试 ChatGPT 连接。"
+            )
+            refresh()
+            messagebox.showinfo(
+                "恢复成功",
+                "已恢复旧版客户端及令牌；原始文件和当前 .env 均未修改。\\n"
+                "请点击「启动」并重试 ChatGPT 连接。",
+                parent=window,
+            )
+        except Exception as exc:
+            messagebox.showerror("恢复 OAuth 失败", str(exc), parent=window)
+
     row_tools = tk.Frame(card, bg=surface)
     row_tools.pack(fill="x", pady=(0, 8))
     tools = [
@@ -384,6 +429,7 @@ def main() -> None:
         ("打开日志", open_logs),
         ("安装应用快捷方式", create_desktop),
         ("配置 .env", lambda: open_config_wizard(window, on_saved=refresh)),
+        ("恢复旧版 ChatGPT OAuth", recover_old_oauth),
     ]
     for i, (title, callback) in enumerate(tools):
         column = i % 3
