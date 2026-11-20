@@ -18,6 +18,7 @@ from pathlib import Path
 from bridge.deployment_config import ROOT, is_port_in_use, load_deployment_config
 from bridge.mcp_oauth_state import PersistentOAuthStore
 from scripts import install_autostart, install_service_controls, manage_service
+from scripts.install_service_controls import ensure_app_icon
 from scripts.gui_oauth_approval import get_pending_login, approve_pending_login
 
 STATE_FILE = ROOT / ".secrets" / "service_status.json"
@@ -140,8 +141,20 @@ def main() -> None:
     import tkinter as tk
     from tkinter import messagebox
 
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "FeishuMCP.Bridge.Manager"
+        )
+    except (AttributeError, OSError):
+        pass
+
     window = tk.Tk()
     window.title("飞书 MCP")
+    try:
+        window.iconbitmap(default=str(ensure_app_icon()))
+    except (OSError, ValueError):
+        pass  # Icon failures must never prevent MCP management.
     window.geometry("700x570")
     window.minsize(660, 530)
     window.configure(bg="#f3f6fa")
@@ -334,7 +347,7 @@ def main() -> None:
     def create_desktop():
         try:
             path = install_service_controls.install_shortcuts()[0]
-            message_var.set("桌面入口已创建：" + path.name)
+            message_var.set("应用快捷方式已创建：" + path.name + "（桌面及开始菜单）")
         except Exception as exc:
             messagebox.showerror("创建桌面入口失败", str(exc))
 
@@ -346,7 +359,7 @@ def main() -> None:
         ("确认新连接授权", confirm_login),
         ("刷新状态", refresh),
         ("打开日志", open_logs),
-        ("创建桌面入口", create_desktop),
+        ("安装应用快捷方式", create_desktop),
     ]
     for i, (title, callback) in enumerate(tools):
         column = i % 3
