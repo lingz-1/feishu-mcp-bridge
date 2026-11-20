@@ -2,9 +2,9 @@ name: Python test suite
 
 on:
   push:
-    branches: ["feat/feishu-readonly-mcp", "feat/persistent-oauth-windows-autostart"]
+    branches: ["feat/feishu-readonly-mcp", "feat/persistent-oauth-windows-autostart", "feat/p0-p1-config-port-hardening"]
   pull_request:
-    branches: ["main", "feat/chat-confirmed-wiki-deletion"]
+    branches: ["main", "feat/chat-confirmed-wiki-deletion", "feat/persistent-oauth-windows-autostart"]
 
 jobs:
   unit-tests:
