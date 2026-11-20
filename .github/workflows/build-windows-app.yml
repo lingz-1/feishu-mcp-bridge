@@ -5,6 +5,10 @@ on:
     branches: ["feat/chat-confirmed-wiki-deletion"]
   workflow_dispatch:
 
+concurrency:
+  group: feishu-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -76,6 +80,20 @@ jobs:
           if (-not (Test-Path "dist_install/FeishuMCP-Setup.exe")) {
             throw "Installer file missing."
           }
+
+      - name: Smoke-test installation and installed EXE
+        shell: pwsh
+        run: |
+          $installer = (Resolve-Path "dist_install/FeishuMCP-Setup.exe").Path
+          $installDir = Join-Path $env:RUNNER_TEMP "FeishuMCP-Installed"
+          $installed = Start-Process -FilePath $installer -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir") -Wait -PassThru
+          if ($installed.ExitCode -ne 0) { throw "Installer failed with $($installed.ExitCode)." }
+          $exe = Join-Path $installDir "FeishuMCP.exe"
+          if (-not (Test-Path $exe)) { throw "Installed EXE missing." }
+          $checked = Start-Process -FilePath $exe -ArgumentList "--selftest" -WorkingDirectory $installDir -Wait -PassThru
+          if ($checked.ExitCode -ne 0) { throw "Installed EXE failed with $($checked.ExitCode)." }
+          $profile = Join-Path $env:LOCALAPPDATA "FeishuMCP"
+          if (-not (Test-Path $profile)) { throw "First-run user data directory missing." }
 
       - name: Package portable Windows EXE folder
         shell: pwsh
