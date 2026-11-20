@@ -35,7 +35,10 @@ def build_app():
         raise ValueError("MCP_HOST must be 127.0.0.1, not a public bind address.")
     public_url = os.getenv("MCP_PUBLIC_URL", "").strip()
     directory = Path(__file__).resolve().parent.parent / ".secrets" / "mcp_pending"
-    provider = LocalApprovalProvider(public_mcp_url=public_url, directory=directory)
+    allow_write = os.getenv("FEISHU_MCP_WRITE_ENABLED", "false").lower() == "true"
+    provider = LocalApprovalProvider(
+        public_mcp_url=public_url, directory=directory, allow_write=allow_write
+    )
 
     mcp = MCPServer(
         "Feishu Knowledge Bridge - Single User OAuth Wiki Workspace",
@@ -46,8 +49,8 @@ def build_app():
             validate_token_resource=True,
             client_registration_options=ClientRegistrationOptions(
                 enabled=True,
-                valid_scopes=["feishu:read"],
-                default_scopes=["feishu:read"],
+                valid_scopes=list(provider.allowed_scopes),
+                default_scopes=list(provider.allowed_scopes),
             ),
         ),
         auth_server_provider=provider,
