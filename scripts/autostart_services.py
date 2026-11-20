@@ -199,7 +199,8 @@ def supervise():
         lock.close()
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Same crash reporting in Python-source mode and packaged EXE mode."""
     try:
         supervise()
     except Exception as exc:
@@ -207,7 +208,9 @@ if __name__ == "__main__":
         _status(state="supervisor_failed", reason=type(exc).__name__)
         with open(LOG_DIR / "supervisor.log", "a", encoding="utf-8") as log:
             log.write(f"Supervisor failure: {type(exc).__name__}: {exc}\n")
-            # Full local traceback identifies the precise failing file/line.
-            # No environment variables, vault values or tokens are dumped.
             log.write(traceback.format_exc())
         raise
+
+
+if __name__ == "__main__":
+    main()
