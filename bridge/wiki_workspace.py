@@ -118,11 +118,15 @@ class WikiWorkspace:
 
     @staticmethod
     def _shortcut(node: dict) -> bool:
-        return bool(
-            node.get("origin_node_token")
-            or node.get("origin_space_id")
-            or node.get("node_type") in ("shortcut", "link")
-        )
+        kind = node.get("node_type")
+        if kind in ("shortcut", "link"):
+            return True
+        if kind == "origin":
+            # Feishu sometimes returns origin_* identifiers even for original
+            # nodes. The explicit node_type controls this distinction.
+            return False
+        # Missing node_type with an origin pointer is not trusted.
+        return bool(node.get("origin_node_token") or node.get("origin_space_id"))
 
     def _build_index(self) -> list[WikiEntry]:
         records: list[WikiEntry] = []
