@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from bridge.deployment_config import ROOT, load_deployment_config
+from scripts.install_service_controls import install_shortcuts
 
 STARTUP_NAME = "Feishu-MCP-Bridge.cmd"
 
@@ -36,7 +37,9 @@ def install():
         f'start "" /min "{pythonw}" -m scripts.autostart_services\n',
         encoding="utf-8",
     )
+    shortcuts = install_shortcuts(python=Path(sys.executable))
     print("PASS: Login startup installed:", target)
+    print("PASS: Desktop service controls:", len(shortcuts))
     print("MCP tunnel:", config.mcp_domain, "-> localhost:", config.mcp_port)
     print("Feishu callback tunnel mode:",
           "always on" if config.callback_tunnel_always_on else "on demand (future UI)")
