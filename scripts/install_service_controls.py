@@ -89,7 +89,8 @@ def _windows_shell():
     return win32com.client.Dispatch("WScript.Shell")
 
 
-def _write_shortcut(*, shell, target: Path, pythonw: Path, icon: Path,\n                    arguments: str = ENTRYPOINT) -> None:
+def _write_shortcut(*, shell, target: Path, pythonw: Path, icon: Path,
+                    arguments: str = ENTRYPOINT) -> None:
     if target.exists():
         try:
             previous = shell.CreateShortcut(str(target))
