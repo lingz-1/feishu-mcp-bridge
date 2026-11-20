@@ -71,6 +71,27 @@ def _rotate(log_path: Path, max_size: int = 2_000_000) -> None:
         pass
 
 
+
+
+def process_health(processes: dict, expected: dict, *, port_open: bool) -> tuple[str, str]:
+    """Public-safe supervisor status: surface exits instead of indefinite 'starting'."""
+    for name, proc in processes.items():
+        code = proc.poll()
+        if code is not None:
+            return (
+                "process_exited",
+                f"{name} 已退出（退出码 {code}），将在后台重试。请打开日志定位原因。",
+            )
+    mcp = processes.get("mcp")
+    if mcp is None:
+        return "starting", "正在启动 MCP 服务…"
+    if not port_open:
+        return "starting", "MCP 进程已启动，等待本地端口监听…"
+    missing = [name for name in expected if name not in processes]
+    if missing:
+        return "starting", "MCP 已就绪，正在启动 " + "、".join(missing) + "…"
+    return "running", "MCP 与 ngrok 进程已运行；公网连接可在管理窗口单独检查。"
+
 def supervise():
     if os.name != "nt":
         raise RuntimeError("Windows login supervisor requires Windows.")
@@ -109,6 +130,7 @@ def supervise():
     next_start = {name: 0.0 for name in command_map}
     last_conflict = None
     last_healthy_status = 0.0
+    latest_error: tuple[str, str] | None = None
     try:
         while True:
             if _stop_requested(nonce):
@@ -125,12 +147,13 @@ def supervise():
                 tunnel = processes.get("ngrok_mcp")
                 if tunnel is not None and tunnel.poll() is None:
                     tunnel.terminate()
-                if last_conflict != "mcp_port":
-                    _status(
-                        state="port_conflict", reason="MCP_PORT is already in use; "
-                        "identify the existing process before starting the bridge.",
-                        port=config.mcp_port,
-                    )
+                # Refresh the diagnostic while waiting: a single stale
+                # record previously turned into an endless GUI 'starting'.
+                _status(
+                    state="port_conflict",
+                    reason="MCP 端口被其他进程占用。请先停止旧版 MCP，切勿强制结束无关进程。",
+                    port=config.mcp_port,
+                )
                 last_conflict = "mcp_port"
                 for _ in range(10):
                     if _stop_requested(nonce):
@@ -152,8 +175,18 @@ def supervise():
 
             for name, command in command_map.items():
                 current = processes.get(name)
-                if current is not None and current.poll() is None:
-                    continue
+                if current is not None:
+                    code = current.poll()
+                    if code is None:
+                        continue
+                    latest_error = (
+                        "process_exited",
+                        f"{name} 已退出（退出码 {code}）。"
+                        "可能存在固定域名冲突、ngrok 未登录或 MCP 初始化失败；请查看日志。",
+                    )
+                    _status(state=latest_error[0], reason=latest_error[1],
+                            port=config.mcp_port)
+                    processes.pop(name, None)
                 # Avoid tunneling to an unrelated application if the MCP
                 # process is not ours. Start MCP first; it should be alive
                 # before starting its ngrok tunnel.
@@ -173,16 +206,25 @@ def supervise():
                             creationflags=subprocess.CREATE_NO_WINDOW,
                         )
                     except (OSError, ValueError) as exc:
-                        _status(
-                            state="process_start_failed",
-                            reason=f"{name}: {type(exc).__name__}",
-                            port=config.mcp_port,
+                        latest_error = (
+                            "process_start_failed",
+                            f"{name} 无法启动（{type(exc).__name__}）。"
+                            "请检查 ngrok.exe 路径并打开日志。",
                         )
+                        _status(state=latest_error[0], reason=latest_error[1],
+                                port=config.mcp_port)
                 next_start[name] = time.monotonic() + 30
-            if time.monotonic() - last_healthy_status >= 20:
-                running = all(p.poll() is None for p in processes.values()) and len(processes) == len(command_map)
-                _status(state="running" if running else "starting", port=config.mcp_port)
-                last_healthy_status = time.monotonic()
+            # Update every loop. Failure is never flattened into 'starting'.
+            # A healthy process must have a listener and all expected children.
+            state, detail = process_health(
+                processes, command_map, port_open=is_port_in_use(config.mcp_port),
+            )
+            if state == "running":
+                latest_error = None
+            if latest_error and state == "starting":
+                state, detail = latest_error
+            _status(state=state, reason=detail, port=config.mcp_port)
+            last_healthy_status = time.monotonic()
             time.sleep(5)
     finally:
         for proc in processes.values():
