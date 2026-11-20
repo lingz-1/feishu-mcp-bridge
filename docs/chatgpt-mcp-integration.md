@@ -170,6 +170,6 @@ OAuth protected resource 与 authorization-server discovery 返回 200，
    无需重新添加插件，也无需再次执行本机 `APPROVE`，才算重启持久化真实通过。
    此步骤如果失败，需要记录安全的错误信息和诊断输出；不要发送访问令牌或客户端密钥。
 
-注意：MCP 授权刷新令牌不是无限期授权；本实现刷新令牌有效期为 7 天，成功刷新后轮换续期。
+注意：MCP 授权刷新令牌不是无限期授权；新签发/轮换的 MCP 刷新令牌闲置有效期为 30 天，成功刷新后轮换续期；旧令牌保留原到期时间。请参阅 [Windows 登录自动启动方案](windows-login-autostart.md)。
 过期、撤销、更换 `MCP_PUBLIC_URL`、更换 Windows 登录用户/凭据库，或 ChatGPT 侧主动断连时，
 仍可能需要授权。临时审批文件与授权码故意不跨重启恢复。
