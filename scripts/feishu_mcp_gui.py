@@ -24,6 +24,7 @@ from scripts.app_setup import read_values, config_issues, open_config_wizard
 from scripts.oauth_recovery import preview_old_oauth, restore_old_oauth
 from scripts.feishu_user_recovery import preview_old_feishu_user, restore_old_feishu_user
 from scripts.gui_scrolling import ScrollablePane, window_height_for_content
+from scripts.feishu_reauthorization import run_feishu_reauthorization, describe_user_authorization
 
 STATE_FILE = ROOT / ".secrets" / "service_status.json"
 LOG_FOLDER = ROOT / ".secrets" / "logs"
@@ -204,11 +205,16 @@ def main() -> None:
 
     status_var = tk.StringVar(value="检查中…")
     auth_var = tk.StringVar(value="读取中…")
+    feishu_auth_var = tk.StringVar(value="飞书用户授权：读取中…")
     pending_var = tk.StringVar(value="待确认授权：检查中…")
     message_var = tk.StringVar(value="")
     autostart_var = tk.BooleanVar(value=False)
     busy = {"value": False}
     results = queue.Queue()
+    progress_results = queue.Queue()
+    feishu_cancel = threading.Event()
+    feishu_inflight = {"value": False}
+    feishu_cancel_button = None
     action_buttons = []
 
     label("首次使用：先点击「配置 .env」完成设置。", size=9, fg=muted, pady=(0, 8))
@@ -216,6 +222,7 @@ def main() -> None:
     label(variable=status_var, fg="#006b59", pady=(4, 11))
     label("OAuth 授权", bold=True, fg=muted)
     label(variable=auth_var, fg=muted, pady=(4, 8))
+    label(variable=feishu_auth_var, fg=muted, pady=(1, 7))
     label(variable=pending_var, fg=muted, pady=(1, 12))
 
     def make_button(parent, title, command, primary=False):
@@ -256,6 +263,10 @@ def main() -> None:
         except Exception as exc:
             auth_var.set("授权状态读取失败：" + type(exc).__name__)
         try:
+            feishu_auth_var.set(describe_user_authorization())
+        except Exception as exc:
+            feishu_auth_var.set("飞书授权状态检查失败：" + type(exc).__name__)
+        try:
             request = get_pending_login()
             pending_var.set(
                 "待确认授权：1 个新连接，请点击「确认新连接授权」。"
@@ -285,10 +296,19 @@ def main() -> None:
     def pump_results():
         try:
             while True:
+                message_var.set(progress_results.get_nowait())
+        except queue.Empty:
+            pass
+        try:
+            while True:
                 on_success, result, error = results.get_nowait()
                 busy["value"] = False
                 for b in action_buttons:
                     b.configure(state="normal")
+                if feishu_inflight["value"]:
+                    feishu_inflight["value"] = False
+                    if feishu_cancel_button is not None:
+                        feishu_cancel_button.configure(state="disabled")
                 if error:
                     message_var.set("操作失败：" + error)
                     messagebox.showerror("飞书 MCP", error)
@@ -459,6 +479,44 @@ def main() -> None:
         except Exception as exc:
             messagebox.showerror("恢复飞书 OAuth 失败", str(exc), parent=window)
 
+    def reauthorize_feishu():
+        if busy["value"]:
+            return
+        if not messagebox.askyesno(
+            "重新授权飞书",
+            "将临时启动当前飞书回调域名的 ngrok 隧道并打开浏览器，"
+            "由你本人确认飞书授权。\\n\\n"
+            "原 ChatGPT OAuth、MCP 固定域名及 .env 不会被重置。"
+            "\\n授权成功后会自动关闭临时回调服务。\\n\\n"
+            "是否开始？",
+            parent=window,
+        ):
+            return
+
+        feishu_cancel.clear()
+        feishu_inflight["value"] = True
+        if feishu_cancel_button is not None:
+            feishu_cancel_button.configure(state="normal")
+
+        def finish(login_result):
+            message_var.set(login_result.message)
+            if login_result.success:
+                messagebox.showinfo("飞书重新授权", login_result.message, parent=window)
+
+        message_var.set("正在准备本地飞书 OAuth 回调…")
+        start_async(
+            lambda: run_feishu_reauthorization(
+                feishu_cancel,
+                progress=lambda text: progress_results.put(text),
+            ),
+            finish,
+        )
+
+    def cancel_feishu_reauth():
+        if feishu_inflight["value"]:
+            feishu_cancel.set()
+            message_var.set("正在取消飞书授权并关闭临时回调隧道…")
+
     row_tools = tk.Frame(card, bg=surface)
     row_tools.pack(fill="x", pady=(0, 8))
     tools = [
@@ -471,6 +529,7 @@ def main() -> None:
         ("配置 .env", lambda: open_config_wizard(window, on_saved=refresh)),
         ("恢复旧版 ChatGPT OAuth", recover_old_oauth),
         ("恢复旧版飞书用户授权", recover_feishu_user),
+        ("重新授权飞书", reauthorize_feishu),
     ]
     for i, (title, callback) in enumerate(tools):
         column = i % 3
@@ -479,14 +538,25 @@ def main() -> None:
         b.grid(row=row, column=column, sticky="ew",
                padx=(0 if column == 0 else 6, 0), pady=(0, 6))
         row_tools.grid_columnconfigure(column, weight=1)
-        if i == 0:
+        if i == 0 or title == "重新授权飞书":
             action_buttons.append(b)
+
+    feishu_cancel_button = make_button(
+        card, "取消飞书授权", cancel_feishu_reauth,
+    )
+    feishu_cancel_button.configure(state="disabled")
+    feishu_cancel_button.pack(anchor="e", pady=(1, 8))
 
     label(variable=message_var, fg=muted, size=10, pady=(4, 0))
 
     def pulse():
         if window.winfo_exists():
             apply_status()
+            if not feishu_inflight["value"]:
+                try:
+                    feishu_auth_var.set(describe_user_authorization())
+                except Exception:
+                    feishu_auth_var.set("飞书用户授权：状态暂不可读。")
             try:
                 request = get_pending_login()
                 pending_var.set(
