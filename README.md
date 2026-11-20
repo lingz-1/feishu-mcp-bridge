@@ -119,3 +119,29 @@ python -m scripts.user_write_smoke
 ```
 
 默认预览，不写入；确认无误后运行 `python -m scripts.user_write_smoke --execute`，本地输入 `WRITE` 才执行一次追加。无需额外 ChatGPT/MCP OAuth 来做飞书的本地写入测试。
+
+
+## 最新：飞书知识库完整读写联调（统一版本）
+
+已接入 Wiki 目录/搜索、Docx 读取、创建新文档、批量追加、Markdown、文本修改、批量替换、指定块删除和 Wiki 标题修改；所有 MCP 写入必须本机批准。**不要重新搭建飞书应用或 MCP OAuth。**
+
+请直接按 **[docs/full-feishu-workflow.md](docs/full-feishu-workflow.md)** 中的集中流程运行：
+
+```cmd
+git pull
+python -m pip install -r requirements.txt
+python -m pytest -q tests
+python -m scripts.full_preflight
+python -m scripts.full_write_smoke
+```
+
+如果 Scope 变更后仍是旧只读用户令牌，再执行一次原本已经成功的飞书 OAuth；如果令牌已含写入 Scope，则不必重新授权。
+
+只有在设置**独立可丢弃**的 `FEISHU_WRITE_TEST_DOC_URL` 和文档 ID 白名单后，才能手工执行：
+
+```cmd
+python -m scripts.full_preflight --live
+python -m scripts.full_write_smoke --execute
+```
+
+该脚本仅在本机输入 `WRITE` 后修改测试文档，连续验证追加、更新、删除和读回；失败不会自动重试。
