@@ -195,3 +195,52 @@ def test_read_only_oauth_cannot_escalate_to_write_on_refresh(tmp_path):
             client, refresh, ["feishu:read", "feishu:write"]
         ))
     assert exc.value.error == "invalid_scope"
+
+
+def test_registered_client_and_grants_survive_process_restart(tmp_path):
+    provider, client = setup(tmp_path)
+    url = asyncio.run(provider.authorize(client, make_params()))
+    ticket = parse_qs(urlsplit(url).query)["ticket"][0]
+    (provider.directory / (ticket + ".approved")).write_text("approved\n")
+    redirect = provider.complete_approval(ticket)
+    code = parse_qs(urlsplit(redirect).query)["code"][0]
+    authorization = asyncio.run(provider.load_authorization_code(client, code))
+    first = asyncio.run(provider.exchange_authorization_code(client, authorization))
+
+    restarted = LocalApprovalProvider(
+        public_mcp_url=MCP_URL, directory=tmp_path / "approvals"
+    )
+    restored_client = asyncio.run(restarted.get_client(client.client_id))
+    assert restored_client is not None
+    assert restored_client.client_id == client.client_id
+    assert asyncio.run(restarted.load_access_token(first.access_token)) is not None
+    old_refresh = asyncio.run(
+        restarted.load_refresh_token(restored_client, first.refresh_token)
+    )
+    assert old_refresh is not None
+    rotated = asyncio.run(restarted.exchange_refresh_token(
+        restored_client, old_refresh, ["feishu:read"]
+    ))
+    again = LocalApprovalProvider(
+        public_mcp_url=MCP_URL, directory=tmp_path / "approvals"
+    )
+    assert asyncio.run(again.load_refresh_token(restored_client, first.refresh_token)) is None
+    assert asyncio.run(again.load_refresh_token(restored_client, rotated.refresh_token)) is not None
+    assert asyncio.run(again.load_access_token(rotated.access_token)) is not None
+
+
+def test_corrupt_snapshot_refuses_implicit_grant_reset(tmp_path):
+    from bridge.feishu import FeishuError
+    from bridge.mcp_oauth_state import PersistentOAuthStore
+    store = PersistentOAuthStore(MCP_URL)
+    from sqlite3 import connect
+    with connect(store.path) as db:
+        db.execute(
+            "INSERT INTO oauth_state(id, payload) VALUES(1, ?) "
+            "ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+            (b"not-valid-ciphertext",)
+        )
+    with pytest.raises(FeishuError, match="cannot be decrypted"):
+        LocalApprovalProvider(
+            public_mcp_url=MCP_URL, directory=tmp_path / "new"
+        )
