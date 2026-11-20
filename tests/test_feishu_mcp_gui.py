@@ -71,6 +71,38 @@ def test_gui_status_reflects_only_owned_supervisor_heartbeat(tmp_path, monkeypat
     assert gui.read_status()["state"] == "starting"
 
 
+def test_gui_shows_recent_startup_error_even_if_supervisor_quit(tmp_path, monkeypatch):
+    status_file = tmp_path / "status.json"
+    status_file.write_text(json.dumps({
+        "state": "supervisor_failed", "reason": "配置校验失败，检查 ngrok",
+        "at": time.time()
+    }), encoding="utf-8")
+    monkeypatch.setattr(gui, "STATE_FILE", status_file)
+    monkeypatch.setattr(gui.manage_service, "owned_supervisors", lambda: [])
+    result = gui.read_status()
+    assert result["state"] == "supervisor_failed"
+    assert "ngrok" in result["detail"]
+
+
+def test_gui_process_exit_is_not_endless_starting(tmp_path, monkeypatch):
+    status_file = tmp_path / "status.json"
+    status_file.write_text(json.dumps({
+        "state": "process_exited", "reason": "ngrok_mcp 已退出（退出码 1）",
+        "at": time.time()
+    }), encoding="utf-8")
+    monkeypatch.setattr(gui, "STATE_FILE", status_file)
+    monkeypatch.setattr(gui.manage_service, "owned_supervisors", lambda: [object()])
+    result = gui.read_status()
+    assert result["state"] == "process_exited"
+    assert "ngrok_mcp" in result["detail"]
+    status_file.write_text(json.dumps({
+        "state": "starting", "at": time.time() - 30
+    }), encoding="utf-8")
+    result = gui.read_status()
+    assert result["state"] == "error"
+    assert "20秒" in result["detail"]
+
+
 def test_gui_start_never_kills_or_replaces_foreign_port_owner(monkeypatch):
     called = []
     monkeypatch.setattr(gui.manage_service, "owned_supervisors", lambda: [])
