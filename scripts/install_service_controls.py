@@ -28,12 +28,14 @@ def install_shortcuts(*, python: Path | None = None, destination: Path | None = 
         ("stop", "Stop-Feishu-MCP"),
         ("restart", "Restart-Feishu-MCP"),
         ("status", "Status-Feishu-MCP"),
+        ("verify", "Verify-Feishu-OAuth"),
     ):
         target = folder / (caption + ".cmd")
+        module = "scripts.verify_oauth_endpoint" if action == "verify" else "scripts.manage_service"
         target.write_text(
             "@echo off\n"
             f'cd /d "{ROOT}"\n'
-            f'"{interpreter}" -m scripts.manage_service {action}\n'
+            f'"{interpreter}" -m {module}{"" if action == "verify" else " " + action}\n'
             "if errorlevel 1 (\n"
             "  echo.\n"
             "  echo Service operation failed; check the message above.\n"
