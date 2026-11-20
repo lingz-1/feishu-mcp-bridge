@@ -1,0 +1,109 @@
+name: Build Windows app and installer
+
+on:
+  push:
+    branches: ["feat/chat-confirmed-wiki-deletion"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+
+      - name: Install app and build dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install "pyinstaller>=6.12,<7"
+
+      - name: Verify application unit tests
+        run: python -m pytest -q tests
+
+      - name: Generate original Windows app icon
+        run: |
+          python -c "from pathlib import Path; from scripts.install_service_controls import ensure_app_icon; ensure_app_icon(Path('build'))"
+
+      - name: Build no-console standalone EXE
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name FeishuMCP `
+            --icon "build/FeishuMCP.ico" `
+            --collect-all mcp `
+            --collect-all keyring `
+            --collect-submodules win32com `
+            --hidden-import win32timezone `
+            --copy-metadata mcp `
+            "feishu_mcp_app.py"
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
+
+      - name: Verify frozen application launches without Python, env or network
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "dist/FeishuMCP/FeishuMCP.exe").Path
+          $process = Start-Process -FilePath $exe -ArgumentList "--selftest" -WorkingDirectory (Get-Location).Path -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Frozen app self-test exited with $($process.ExitCode)." }
+
+      - name: Install Inno Setup compiler
+        shell: pwsh
+        run: |
+          $compiler = Join-Path "${env:ProgramFiles(x86)}" "Inno Setup 6/ISCC.exe"
+          if (-not (Test-Path $compiler)) {
+            choco install innosetup --yes --no-progress
+          }
+
+      - name: Build installable Setup.exe
+        shell: pwsh
+        run: |
+          $compiler = Join-Path "${env:ProgramFiles(x86)}" "Inno Setup 6/ISCC.exe"
+          if (-not (Test-Path $compiler)) { throw "Inno Setup 6 compiler was not found." }
+          & $compiler "packaging/FeishuMCP.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup packaging failed." }
+          if (-not (Test-Path "dist_install/FeishuMCP-Setup.exe")) {
+            throw "Installer file missing."
+          }
+
+      - name: Package portable Windows EXE folder
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/FeishuMCP" -DestinationPath "FeishuMCP-Portable.zip" -Force
+          if (-not (Test-Path "FeishuMCP-Portable.zip")) { throw "Portable bundle missing." }
+
+      - name: Upload Windows installer and portable app
+        uses: actions/upload-artifact@v4
+        with:
+          name: FeishuMCP-Windows
+          path: |
+            dist_install/FeishuMCP-Setup.exe
+            FeishuMCP-Portable.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish development installer (rolling prerelease)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-preview
+          name: Windows Preview — Feishu MCP
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          body: |
+            Windows single-user installation preview from branch feat/chat-confirmed-wiki-deletion.
+            Latest package source commit: ${{ github.sha }}.
+            Download FeishuMCP-Setup.exe or FeishuMCP-Portable.zip below.
+            New users complete the in-app configuration wizard.
+            Upgrades do not erase LOCALAPPDATA/FeishuMCP OAuth credentials.
+            This is an unsigned development build; use only if you trust this repository.
+          files: |
+            dist_install/FeishuMCP-Setup.exe
+            FeishuMCP-Portable.zip
+          fail_on_unmatched_files: true
