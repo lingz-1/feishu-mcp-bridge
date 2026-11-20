@@ -83,7 +83,7 @@ def append_once(
         f"/docx/v1/documents/{document_id}",
         user_access_token=user_token,
     )
-    revision = info.get("revision_id")
+    revision = (info.get("document") or {}).get("revision_id")
     if type(revision) is not int or revision < 0:
         raise FeishuError("Could not determine document revision before writing.")
 
