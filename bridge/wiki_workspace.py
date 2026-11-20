@@ -192,6 +192,15 @@ class WikiWorkspace:
 
     def _matches(self, selector: str, *, documents_only: bool, fresh: bool, space: str = "") -> WikiEntry:
         needle = self._selector(selector)
+        # A multi-space disambiguation result may be written as
+        # "<space_id>:<relative Wiki path>" without a separate argument.
+        if ":" in needle:
+            prefix, suffix = needle.split(":", 1)
+            if prefix in self._spaces():
+                if space and prefix != space:
+                    raise FeishuError("Conflicting Wiki space selectors.")
+                space = prefix
+                needle = self._selector(suffix)
         entries = self.catalog(fresh=fresh)
         if space:
             self.service.require_space(space)
@@ -315,6 +324,8 @@ class WikiWorkspace:
         validate_title(title)
         # Parse BEFORE creating any document. Unsupported Markdown should
         # never leave an empty, partially created Wiki page.
+        if not isinstance(markdown, str):
+            raise FeishuError("Markdown content must be a string.")
         blocks = markdown_to_blocks(markdown) if markdown.strip() else []
         target_space, parent = self._parent(parent_path, space)
         output = self.service.create_wiki_doc(target_space, title, parent)
@@ -370,7 +381,12 @@ class WikiWorkspace:
             if not data.get("has_more"):
                 return items
             next_page = data.get("page_token", "")
-            if not isinstance(next_page, str) or not next_page or next_page in seen_pages:
+            if (
+                not isinstance(next_page, str)
+                or not next_page
+                or len(next_page) > 512
+                or next_page in seen_pages
+            ):
                 raise FeishuError("Document block pagination incomplete; refusing replacement.")
             seen_pages.add(next_page)
             page = next_page
@@ -399,7 +415,11 @@ class WikiWorkspace:
             )
             if not count:
                 continue
-            if len(runs) != 1 or not isinstance(runs[0].get("text_run"), dict):
+            if (
+                len(runs) != 1
+                or not isinstance(runs[0], dict)
+                or not isinstance(runs[0].get("text_run"), dict)
+            ):
                 raise FeishuError(
                     "Text occurs in a rich/mixed block; cannot safely overwrite formatting."
                 )
