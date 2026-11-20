@@ -2,9 +2,26 @@
 import pytest
 import httpx
 
-from bridge.user_oauth import TokenRecord, UserTokenManager
+from bridge.user_oauth import OAuthConfig, TokenRecord, UserTokenManager
 from scripts.token_status import DESIRED_SECONDS, describe
-from tests.test_user_oauth import MemoryStore, cfg
+
+
+class MemoryStore:
+    def __init__(self, record):
+        self.record = record
+    def load(self):
+        return self.record
+    def save(self, record):
+        self.record = record
+
+
+def cfg():
+    return OAuthConfig(
+        client_id="cli-test",
+        client_secret="fake-secret",
+        redirect_uri="https://example.feishu.cn/feishu/oauth/callback",
+        scopes=("docx:document", "wiki:node:read", "offline_access"),
+    )
 
 
 def test_five_days_without_login_refreshes_access_and_rotates_refresh():
