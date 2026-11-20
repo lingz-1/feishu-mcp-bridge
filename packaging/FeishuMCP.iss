@@ -13,14 +13,14 @@ DefaultDirName={localappdata}\Programs\FeishuMCP
 DefaultGroupName=Feishu MCP
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
-OutputDir=..\dist_install
+OutputDir=dist_install
 OutputBaseFilename=FeishuMCP-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
-SetupIconFile=..\build\FeishuMCP.ico
+SetupIconFile=build\FeishuMCP.ico
 UsePreviousAppDir=yes
 CloseApplications=no
 RestartApplications=no
@@ -33,7 +33,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "创建桌面图标"; Flags: checkedonce
 
 [Files]
-Source: "..\dist\FeishuMCP\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\FeishuMCP\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\Feishu MCP"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{localappdata}\FeishuMCP"
