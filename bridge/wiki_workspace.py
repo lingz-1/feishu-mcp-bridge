@@ -483,4 +483,8 @@ class WikiWorkspace:
             "document_id": item.obj_token,
             "block_ids": [block_id],
             "expected_revision": revision,
+        }, wiki_binding={
+            "space_id": item.space_id,
+            "node_token": item.node_token,
+            "document_id": item.obj_token,
         })
