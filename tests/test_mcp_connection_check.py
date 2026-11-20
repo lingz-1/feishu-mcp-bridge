@@ -92,6 +92,7 @@ def test_configuration_requires_explicit_user_wiki_write_scopes(monkeypatch):
     from scripts import mcp_connection_check
     from types import SimpleNamespace
     monkeypatch.setattr(mcp_connection_check, "load_dotenv", lambda: None)
+    monkeypatch.setenv("FEISHU_MCP_WRITE_ENABLED", "true")
     monkeypatch.setattr(mcp_connection_check, "load_config", lambda: SimpleNamespace(
         enabled=True, allowed_space_ids={"space-1"}, host="127.0.0.1", port=8000,
     ))
