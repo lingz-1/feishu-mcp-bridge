@@ -150,9 +150,13 @@ class WikiWorkspace:
                 title = node.get("title")
                 if not isinstance(title, str) or not title.strip():
                     raise FeishuError("Wiki node title missing; cannot safely build paths.")
-                if "/" in title or "\\" in title:
-                    raise FeishuError("Wiki page title contains a path separator; use node titles without / or backslash.")
-                full_path = base_path + "/" + title if base_path else title
+                # Use reversible path encoding only for literal separators in
+                # Wiki titles, e.g. title "Java/JVM" -> path segment "Java%2FJVM".
+                segment = (
+                    title.replace("%", "%25")
+                    .replace("/", "%2F").replace("\\", "%5C")
+                )
+                full_path = base_path + "/" + segment if base_path else segment
                 obj_type = node.get("obj_type") or ""
                 obj_token = node.get("obj_token") or ""
                 if obj_type == "docx":
@@ -212,9 +216,10 @@ class WikiWorkspace:
         if documents_only:
             entries = [item for item in entries if item.obj_type == "docx"]
         casefold = needle.casefold()
-        matching = [item for item in entries if item.path.casefold() == casefold]
-        if not matching:
-            matching = [item for item in entries if item.title.casefold() == casefold]
+        matching = [
+            item for item in entries
+            if item.path.casefold() == casefold or item.title.casefold() == casefold
+        ]
         if not matching:
             candidates = [
                 item.as_public() for item in entries
@@ -332,6 +337,18 @@ class WikiWorkspace:
             raise FeishuError("Markdown content must be a string.")
         blocks = markdown_to_blocks(markdown) if markdown.strip() else []
         target_space, parent = self._parent(parent_path, space)
+        # Creating a page must not silently duplicate another page of the
+        # same name under its existing Wiki parent.
+        if any(
+            item.space_id == target_space
+            and item.parent_node_token == parent
+            and item.title.casefold() == title.casefold()
+            for item in self.catalog(fresh=True)
+        ):
+            raise FeishuError(
+                "A Wiki page with that title already exists under the chosen parent. "
+                "Use its title/path to edit instead of creating a duplicate."
+            )
         output = self.service.create_wiki_doc(target_space, title, parent)
         self.invalidate()
         result = {
