@@ -346,7 +346,7 @@ class UserTokenManager:
                 raise FeishuError(
                     "Feishu user access token expired; no refresh_token was granted. "
                     "Enable and publish the USER scope offline_access, add it to "
-                    "FEISHU_USER_SCOPES, then reauthorize once."
+                    "FEISHU_USER_SCOPES. Reauthorize once."
                 )
             if (
                 record.refresh_expires_at is not None
