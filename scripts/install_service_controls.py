@@ -13,7 +13,7 @@ from pathlib import Path
 
 from bridge.deployment_config import ROOT
 
-APP_NAME = "飞书 MCP"
+APP_NAME = "Feishu MCP"
 LAUNCHER_NAME = APP_NAME + ".lnk"
 OLD_GUI_LAUNCHER = "Feishu-MCP-管理界面.cmd"
 LEGACY = ("Start-Feishu-MCP", "Stop-Feishu-MCP",
