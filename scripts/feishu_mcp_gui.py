@@ -20,6 +20,7 @@ from bridge.mcp_oauth_state import PersistentOAuthStore
 from scripts import install_autostart, install_service_controls, manage_service
 from scripts.install_service_controls import ensure_app_icon
 from scripts.gui_oauth_approval import get_pending_login, approve_pending_login
+from scripts.app_setup import read_values, config_issues, open_config_wizard
 
 STATE_FILE = ROOT / ".secrets" / "service_status.json"
 LOG_FOLDER = ROOT / ".secrets" / "logs"
@@ -98,6 +99,9 @@ def perform_action(action: str) -> str:
     if action not in {"start", "stop", "restart"}:
         raise ValueError("Unsupported action.")
     if action in {"start", "restart"}:
+        problems = config_issues(read_values())
+        if problems:
+            return "配置尚未就绪，请先点击「配置 .env」：" + "；".join(problems[:2])
         cfg = load_deployment_config()
         if not manage_service.owned_supervisors() and is_port_in_use(cfg.mcp_port):
             return "无法启动：MCP 端口已被其他进程占用。请先关闭原来手动启动的 MCP。"
@@ -188,6 +192,7 @@ def main() -> None:
     results = queue.Queue()
     action_buttons = []
 
+    label("首次使用：先点击「配置 .env」完成设置。", size=9, fg=muted, pady=(0, 8))
     label("后台服务", bold=True, fg=muted)
     label(variable=status_var, fg="#006b59", pady=(4, 11))
     label("OAuth 授权", bold=True, fg=muted)
@@ -360,6 +365,7 @@ def main() -> None:
         ("刷新状态", refresh),
         ("打开日志", open_logs),
         ("安装应用快捷方式", create_desktop),
+        ("配置 .env", lambda: open_config_wizard(window, on_saved=refresh)),
     ]
     for i, (title, callback) in enumerate(tools):
         column = i % 3
@@ -387,6 +393,10 @@ def main() -> None:
             window.after(4000, pulse)
 
     refresh()
+    # A fresh installation cannot silently expose an unconfigured service.
+    # Show the setup wizard only when required, never rewrite .env automatically.
+    if config_issues(read_values()):
+        window.after(400, lambda: open_config_wizard(window, on_saved=refresh))
     window.after(150, pump_results)
     window.after(4000, pulse)
     window.mainloop()
