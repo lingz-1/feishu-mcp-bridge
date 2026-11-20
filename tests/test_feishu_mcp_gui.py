@@ -120,7 +120,7 @@ def test_gui_auth_count_does_not_expose_tokens(tmp_path, monkeypatch):
 
 
 def test_startup_toggle_rejects_foreign_lnk_without_deleting_it(tmp_path, monkeypatch):
-    target = tmp_path / "Startup" / "飞书 MCP 后台服务.lnk"
+    target = tmp_path / "Startup" / "Feishu MCP Service.lnk"
     target.parent.mkdir()
     target.write_bytes(b"foreign shortcut")
     shell = FakeShell(startup=target.parent)
