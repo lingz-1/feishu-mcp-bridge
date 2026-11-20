@@ -52,12 +52,14 @@ def describe_user_authorization(*, root: Path = ROOT, now: float | None = None) 
     if record is None:
         return "飞书用户授权：尚未登录；点击「重新授权飞书」。"
     current = time.time() if now is None else now
-    if record.expires_at > current + 120:
-        return "飞书用户授权：Access Token 有效；下次需要时会自动刷新。"
     if not record.refresh_token:
+        if record.expires_at > current + 120:
+            return "飞书用户授权：Access Token 仍有效，但无刷新授权；到期后需重新登录。"
         return "飞书用户授权：Access Token 已到期且无刷新授权，请重新登录。"
     if record.refresh_expires_at is not None and record.refresh_expires_at <= current + 120:
         return "飞书用户授权：Refresh Token 已到期，请点击「重新授权飞书」。"
+    if record.expires_at > current + 120:
+        return "飞书用户授权：Access Token 有效；下次需要时会自动刷新。"
     return "飞书用户授权：Access Token 已到期或临近到期，下次读取时将尝试自动刷新。"
 
 
