@@ -74,6 +74,7 @@ def test_gui_status_reflects_only_owned_supervisor_heartbeat(tmp_path, monkeypat
 def test_gui_start_never_kills_or_replaces_foreign_port_owner(monkeypatch):
     called = []
     monkeypatch.setattr(gui.manage_service, "owned_supervisors", lambda: [])
+    monkeypatch.setattr(gui, "config_issues", lambda values: [])
     monkeypatch.setattr(gui, "load_deployment_config", lambda: SimpleNamespace(mcp_port=8000))
     monkeypatch.setattr(gui, "is_port_in_use", lambda port: True)
     monkeypatch.setattr(gui.manage_service, "start", lambda: called.append("started"))
@@ -85,6 +86,7 @@ def test_gui_start_never_kills_or_replaces_foreign_port_owner(monkeypatch):
 def test_gui_start_and_stop_use_verified_service_manager(monkeypatch):
     calls = []
     monkeypatch.setattr(gui.manage_service, "owned_supervisors", lambda: [object()])
+    monkeypatch.setattr(gui, "config_issues", lambda values: [])
     monkeypatch.setattr(gui, "load_deployment_config", lambda: SimpleNamespace(mcp_port=8000))
     monkeypatch.setattr(gui.manage_service, "start", lambda: calls.append("start"))
     monkeypatch.setattr(gui.manage_service, "stop", lambda: calls.append("stop") or 1)
