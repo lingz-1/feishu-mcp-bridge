@@ -1,0 +1,441 @@
+"""Feishu Docx + Wiki operations using the authorized USER identity.
+
+One bounded, allowlisted service for reads and writes. Writes are only called
+by an explicit local CLI confirmation or a locally approved MCP write plan.
+No filesystem file is ever automatically uploaded. Nothing is retry-written.
+"""
+from __future__ import annotations
+
+import os
+import re
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+
+from .config import Config
+from .feishu import FeishuClient, FeishuError
+from .user_oauth import UserTokenManager
+from scripts.feishu_smoke import parse_document_url
+
+_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_KINDS = {
+    "paragraph": (2, "text"),
+    "heading1": (3, "heading1"),
+    "heading2": (4, "heading2"),
+    "heading3": (5, "heading3"),
+    "bullet": (12, "bullet"),
+    "ordered": (13, "ordered"),
+    "quote": (15, "quote"),
+}
+_TEXT_FIELDS = {number: name for number, name in _KINDS.values()}
+MAX_BLOCKS = 30
+MAX_BLOCK_TEXT = 8000
+MAX_RAW_READ = 50000
+
+
+def validate_id(value: str, label: str = "ID") -> str:
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise FeishuError(f"Invalid {label} format.")
+    return value
+
+
+def validate_title(value: str) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > 160:
+        raise FeishuError("Title must be 1-160 characters.")
+    if any(ord(ch) < 32 for ch in value):
+        raise FeishuError("Title contains invalid control characters.")
+    return value.strip()
+
+
+def validate_text(value: str) -> str:
+    if not isinstance(value, str) or not value or len(value) > MAX_BLOCK_TEXT:
+        raise FeishuError("Text must contain 1-8000 characters.")
+    if any(ord(ch) < 32 and ch not in "\n\t" for ch in value):
+        raise FeishuError("Text contains invalid control characters.")
+    return value
+
+
+def block_content(kind: str, text: str) -> dict:
+    if kind not in _KINDS:
+        raise FeishuError("Unsupported block kind. Use paragraph, heading1-3, bullet, ordered or quote.")
+    number, field_name = _KINDS[kind]
+    return {
+        "block_type": number,
+        field_name: {
+            "elements": [{"text_run": {"content": validate_text(text)}}],
+        },
+    }
+
+
+def safe_http_error(status: int, payload: Any) -> FeishuError:
+    code = payload.get("code") if isinstance(payload, dict) else None
+    safe_code = code if type(code) is int else "unavailable"
+    return FeishuError(
+        f"Feishu API rejected the operation: HTTP {status}, code={safe_code}. "
+        "Check user scopes, resource permissions or document revision."
+    )
+
+
+@dataclass
+class FeishuDocService:
+    config: Config
+    manager: UserTokenManager
+    client: FeishuClient
+    allowed_folder_tokens: frozenset[str] = field(default_factory=frozenset)
+    created_document_ids: set[str] = field(default_factory=set)
+
+    def __post_init__(self):
+        if not self.allowed_folder_tokens:
+            self.allowed_folder_tokens = frozenset(
+                v.strip() for v in os.getenv("FEISHU_ALLOWED_FOLDER_TOKENS", "").split(",")
+                if v.strip()
+            )
+
+    def close(self):
+        self.manager.close()
+        self.client.close()
+
+    def token(self) -> str:
+        self.client._verify_enabled()
+        return self.manager.get_access_token()
+
+    def require_doc(self, doc_id: str) -> str:
+        validate_id(doc_id, "document ID")
+        if (
+            doc_id not in self.config.allowed_document_ids
+            and doc_id not in self.created_document_ids
+        ):
+            raise FeishuError("Document ID is not in FEISHU_ALLOWED_DOCUMENT_IDS.")
+        return doc_id
+
+    def require_space(self, space_id: str):
+        validate_id(space_id, "Wiki space ID")
+        self.client.require_space(space_id)
+
+    def _get(self, path: str, params: dict | None = None) -> dict:
+        return self.client.get(path, params=params, user_access_token=self.token())
+
+    def _write(
+        self, method: str, path: str, *,
+        json_body: dict,
+        params: dict | None = None,
+    ) -> dict:
+        if method not in ("POST", "PATCH", "DELETE"):
+            raise FeishuError("Unsupported write method.")
+        # The path is constructed only from strict validated identifiers.
+        token = self.token()
+        try:
+            resp = self.client.http.request(
+                method,
+                self.client.API_URL + path,
+                headers={"Authorization": "Bearer " + token},
+                params=params,
+                json=json_body,
+                timeout=20,
+            )
+        except httpx.RequestError as exc:
+            raise FeishuError(
+                "Write outcome unknown after transport error. Inspect destination "
+                "before trying again; no automatic retries."
+            ) from exc
+        try:
+            payload = resp.json()
+        except ValueError as exc:
+            raise FeishuError(
+                "Write outcome uncertain (invalid response). Inspect destination "
+                "before any retry."
+            ) from exc
+        if not isinstance(payload, dict) or resp.status_code < 200 or resp.status_code >= 300 or payload.get("code") != 0:
+            raise safe_http_error(resp.status_code, payload)
+        return payload.get("data") or {}
+
+    def list_spaces(self, page_token: str = "") -> dict:
+        if not self.config.allowed_space_ids:
+            raise FeishuError("No allowed Wiki spaces configured.")
+        params = {"page_size": 50}
+        if page_token:
+            params["page_token"] = validate_id(page_token, "page token")
+        data = self._get("/wiki/v2/spaces", params)
+        return {
+            "items": [
+                {
+                    "space_id": x.get("space_id"),
+                    "name": x.get("name"),
+                    "description": x.get("description"),
+                }
+                for x in data.get("items", [])
+                if x.get("space_id") in self.config.allowed_space_ids
+            ],
+            "has_more": bool(data.get("has_more")),
+            "page_token": data.get("page_token", ""),
+        }
+
+    def list_nodes(self, space_id: str, parent_node_token: str = "", page_token: str = "") -> dict:
+        self.require_space(space_id)
+        params = {"page_size": 50}
+        if parent_node_token:
+            # Ensure this parent really belongs to the allowed Wiki space.
+            self._check_parent(space_id, parent_node_token)
+            params["parent_node_token"] = parent_node_token
+        if page_token:
+            params["page_token"] = validate_id(page_token, "page token")
+        data = self._get(f"/wiki/v2/spaces/{space_id}/nodes", params)
+        fields = ("title", "node_token", "obj_token", "obj_type", "has_child", "parent_node_token")
+        return {
+            "items": [{k: node.get(k) for k in fields} for node in data.get("items", [])],
+            "has_more": bool(data.get("has_more")),
+            "page_token": data.get("page_token", ""),
+        }
+
+    def _node(self, node_token: str) -> dict:
+        validate_id(node_token, "Wiki node token")
+        node = self._get("/wiki/v2/spaces/get_node", {"token": node_token}).get("node") or {}
+        space_id = node.get("space_id")
+        if not isinstance(space_id, str):
+            raise FeishuError("Cannot verify Wiki node's space.")
+        self.require_space(space_id)
+        return node
+
+    def _check_parent(self, space_id: str, parent_node_token: str):
+        if self._node(parent_node_token).get("space_id") != space_id:
+            raise FeishuError("Requested Wiki parent is not in the allowed space.")
+
+    def resolve_wiki_doc(self, node_token: str) -> dict:
+        node = self._node(node_token)
+        if node.get("obj_type") != "docx":
+            raise FeishuError("Wiki node is not a modern Docx.")
+        doc_id = validate_id(node.get("obj_token"), "Wiki Docx object ID")
+        return {
+            "document_id": doc_id,
+            "space_id": node["space_id"],
+            "node_token": node_token,
+            "title": node.get("title", ""),
+        }
+
+    def get_meta(self, document_id: str) -> dict:
+        self.require_doc(document_id)
+        data = self._get(f"/docx/v1/documents/{document_id}")
+        info = data.get("document")
+        if not isinstance(info, dict):
+            raise FeishuError("Missing document metadata in response.")
+        return {
+            "document_id": info.get("document_id"),
+            "title": info.get("title", ""),
+            "revision_id": info.get("revision_id"),
+        }
+
+    def revision(self, document_id: str) -> int:
+        version = self.get_meta(document_id)["revision_id"]
+        if type(version) is not int or version < 0:
+            raise FeishuError("Cannot determine document revision; write denied.")
+        return version
+
+    def get_blocks(self, document_id: str, page_token: str = "") -> dict:
+        self.require_doc(document_id)
+        params = {"page_size": 100}
+        if page_token:
+            params["page_token"] = validate_id(page_token, "page token")
+        data = self._get(f"/docx/v1/documents/{document_id}/blocks", params)
+        return {
+            "items": data.get("items") or [],
+            "has_more": bool(data.get("has_more")),
+            "page_token": data.get("page_token", ""),
+        }
+
+    def get_raw_text(self, document_id: str) -> dict:
+        self.require_doc(document_id)
+        data = self._get(f"/docx/v1/documents/{document_id}/raw_content")
+        content = data.get("content", "")
+        if not isinstance(content, str):
+            raise FeishuError("Missing raw document content.")
+        return {"content": content[:MAX_RAW_READ], "truncated": len(content) > MAX_RAW_READ}
+
+    def get_block(self, document_id: str, block_id: str) -> dict:
+        self.require_doc(document_id)
+        validate_id(block_id, "block ID")
+        data = self._get(f"/docx/v1/documents/{document_id}/blocks/{block_id}")
+        block = data.get("block")
+        if not isinstance(block, dict):
+            raise FeishuError("Block data not returned.")
+        return block
+
+    def _guard_revision(self, document_id: str, expected_revision: int):
+        if type(expected_revision) is not int or expected_revision < 0:
+            raise FeishuError("expected_revision must be the exact nonnegative document revision.")
+        current = self.revision(document_id)
+        if current != expected_revision:
+            raise FeishuError(
+                f"Document changed since preview (expected revision={expected_revision}, "
+                f"current={current}). Re-read and preview again."
+            )
+
+    def create_doc(self, folder_token: str, title: str) -> dict:
+        validate_id(folder_token, "folder token")
+        if folder_token not in self.allowed_folder_tokens:
+            raise FeishuError("Folder not in FEISHU_ALLOWED_FOLDER_TOKENS.")
+        body = {"folder_token": folder_token, "title": validate_title(title)}
+        result = self._write("POST", "/docx/v1/documents", json_body=body)
+        doc = result.get("document") or {}
+        doc_id = validate_id(doc.get("document_id"), "new Docx ID")
+        self.created_document_ids.add(doc_id)
+        return {"document_id": doc_id, "title": doc.get("title", title), "created": True}
+
+    def create_wiki_doc(self, space_id: str, title: str, parent_node_token: str = "") -> dict:
+        self.require_space(space_id)
+        body = {"obj_type": "docx", "title": validate_title(title)}
+        if parent_node_token:
+            self._check_parent(space_id, parent_node_token)
+            body["parent_node_token"] = parent_node_token
+        result = self._write(
+            "POST", f"/wiki/v2/spaces/{space_id}/nodes", json_body=body
+        )
+        node = result.get("node") or {}
+        node_token = validate_id(node.get("node_token"), "new Wiki node")
+        doc_id = validate_id(node.get("obj_token"), "new Docx ID")
+        if node.get("space_id") not in (None, space_id):
+            raise FeishuError("Created Wiki node returned an unexpected space.")
+        self.created_document_ids.add(doc_id)
+        return {
+            "space_id": space_id,
+            "node_token": node_token,
+            "document_id": doc_id,
+            "title": node.get("title", title),
+            "created": True,
+        }
+
+    def append_blocks(self, document_id: str, blocks: list[dict], expected_revision: int) -> dict:
+        self.require_doc(document_id)
+        if not isinstance(blocks, list) or not 1 <= len(blocks) <= MAX_BLOCKS:
+            raise FeishuError(f"Append accepts 1-{MAX_BLOCKS} blocks per operation.")
+        body_blocks = []
+        for block in blocks:
+            if not isinstance(block, dict) or set(block) != {"kind", "text"}:
+                raise FeishuError("Each block must contain only kind and text.")
+            body_blocks.append(block_content(block["kind"], block["text"]))
+        self._guard_revision(document_id, expected_revision)
+        result = self._write(
+            "POST",
+            f"/docx/v1/documents/{document_id}/blocks/{document_id}/children",
+            json_body={"index": -1, "children": body_blocks},
+            params={
+                "document_revision_id": expected_revision,
+                "client_token": str(uuid.uuid4()),
+            },
+        )
+        children = result.get("children") or []
+        ids = [b.get("block_id") for b in children]
+        if len(ids) != len(blocks) or not all(isinstance(x, str) and _ID.fullmatch(x) for x in ids):
+            raise FeishuError(
+                "Write response missing blocks: outcome uncertain; inspect doc before retry."
+            )
+        return {
+            "written_count": len(ids),
+            "block_ids": ids,
+            "revision_before": expected_revision,
+            "revision_after": result.get("document_revision_id"),
+        }
+
+    def replace_plain_block(
+        self,
+        document_id: str,
+        block_id: str,
+        expected_old_text: str,
+        new_text: str,
+        expected_revision: int,
+    ) -> dict:
+        self.require_doc(document_id)
+        validate_id(block_id, "block ID")
+        validate_text(new_text)
+        self._guard_revision(document_id, expected_revision)
+        block = self.get_block(document_id, block_id)
+        field_name = _TEXT_FIELDS.get(block.get("block_type"))
+        if field_name is None:
+            raise FeishuError("Only simple text/heading/list/quote blocks can be replaced.")
+        text_obj = block.get(field_name) or {}
+        elements = text_obj.get("elements") or []
+        if (
+            len(elements) != 1
+            or not isinstance(elements[0], dict)
+            or "text_run" not in elements[0]
+            or not isinstance(elements[0]["text_run"], dict)
+        ):
+            raise FeishuError(
+                "Block has mixed rich text or unsupported elements; refusing lossy replacement."
+            )
+        run = elements[0]["text_run"]
+        if run.get("content") != expected_old_text:
+            raise FeishuError("Original block text differs from expected_old_text; no write.")
+        if any(key not in ("content", "text_element_style") for key in run):
+            raise FeishuError("Block contains extra text-run fields; refusing lossy replacement.")
+        updated_run = {"content": new_text}
+        if "text_element_style" in run:
+            updated_run["text_element_style"] = run["text_element_style"]
+        result = self._write(
+            "PATCH",
+            f"/docx/v1/documents/{document_id}/blocks/{block_id}",
+            json_body={
+                "update_text_elements": {"elements": [{"text_run": updated_run}]}
+            },
+            params={
+                "document_revision_id": expected_revision,
+                "client_token": str(uuid.uuid4()),
+            },
+        )
+        return {
+            "block_id": block_id,
+            "updated": True,
+            "revision_before": expected_revision,
+            "revision_after": result.get("document_revision_id"),
+        }
+
+    def delete_root_blocks(
+        self,
+        document_id: str,
+        block_ids: list[str],
+        expected_revision: int,
+    ) -> dict:
+        self.require_doc(document_id)
+        if not isinstance(block_ids, list) or not 1 <= len(block_ids) <= 10:
+            raise FeishuError("Deletion accepts 1-10 consecutive top-level blocks.")
+        if len(set(block_ids)) != len(block_ids):
+            raise FeishuError("Duplicate block ID in deletion request.")
+        for block_id in block_ids:
+            validate_id(block_id, "block ID")
+        self._guard_revision(document_id, expected_revision)
+        root = self.get_block(document_id, document_id)
+        children = root.get("children") or []
+        if not isinstance(children, list):
+            raise FeishuError("Root block's children list is missing.")
+        start = next((i for i, item in enumerate(children) if item == block_ids[0]), -1)
+        if start < 0 or children[start : start + len(block_ids)] != block_ids:
+            raise FeishuError(
+                "Block IDs must match an exact consecutive top-level range."
+            )
+        result = self._write(
+            "DELETE",
+            f"/docx/v1/documents/{document_id}/blocks/{document_id}/children/batch_delete",
+            json_body={
+                "start_index": start,
+                "end_index": start + len(block_ids),
+            },
+            params={
+                "document_revision_id": expected_revision,
+                "client_token": str(uuid.uuid4()),
+            },
+        )
+        return {
+            "deleted_count": len(block_ids),
+            "revision_before": expected_revision,
+            "revision_after": result.get("document_revision_id"),
+        }
+
+
+def make_service(config: Config) -> FeishuDocService:
+    from .user_oauth import OAuthConfig
+    return FeishuDocService(
+        config=config,
+        manager=UserTokenManager(OAuthConfig.from_env()),
+        client=FeishuClient(config),
+    )
