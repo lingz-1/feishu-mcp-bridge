@@ -23,7 +23,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, PlainTextRespons
 
 from bridge.config import load_config
 from bridge.local_oauth_provider import LocalApprovalProvider
-from bridge.mcp_tools_full import install_document_tools
+from bridge.mcp_workspace_tools import install_workspace_tools
 from bridge.doc_operations import make_service
 
 
@@ -38,7 +38,7 @@ def build_app():
     provider = LocalApprovalProvider(public_mcp_url=public_url, directory=directory)
 
     mcp = MCPServer(
-        "Feishu Knowledge Bridge - Single User OAuth (Read Only)",
+        "Feishu Knowledge Bridge - Single User OAuth Wiki Workspace",
         auth=AuthSettings(
             issuer_url=AnyHttpUrl(provider.base_url + "/"),
             resource_server_url=AnyHttpUrl(provider.public_mcp_url),
@@ -52,7 +52,7 @@ def build_app():
         ),
         auth_server_provider=provider,
     )
-    install_document_tools(mcp, make_service(config), require_http_auth=True)
+    install_workspace_tools(mcp, make_service(config), require_http_auth=True)
 
     @mcp.custom_route("/oauth/pending", methods=["GET"])
     async def pending(request: Request):
