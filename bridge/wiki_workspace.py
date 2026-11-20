@@ -496,9 +496,10 @@ class WikiWorkspace:
         }
 
     def preview_delete_paragraph(
-        self, selector: str, exact_text: str, gate, *, space: str = ""
+        self, selector: str, exact_text: str, gate, *, space: str = "",
+        owner: str
     ) -> dict:
-        """Destructive deletion still requires explicit local one-time approval."""
+        """Prepare one authenticated, chat-confirmed paragraph deletion."""
         self._write_enabled()
         item = self.resolve(selector, space=space)
         block_id, _ = self._find_text_block(item, exact_text, exact=True)
@@ -511,4 +512,4 @@ class WikiWorkspace:
             "space_id": item.space_id,
             "node_token": item.node_token,
             "document_id": item.obj_token,
-        })
+        }, owner=owner)
