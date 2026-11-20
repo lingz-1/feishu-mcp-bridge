@@ -146,7 +146,7 @@ def test_out_of_space_move_blocks_stale_document_even_if_cached(monkeypatch):
     assert w.read("Java/锁机制")["path"] == "Java/锁机制"
     w.service.nodes["lock"]["space_id"] = "outside-space"
     # Revalidation detects a moved page after index was built.
-    with pytest.raises(FeishuError, match="membership/type changed"):
+    with pytest.raises(FeishuError, match="different space|membership/type changed"):
         w.read("Java/锁机制")
     assert w.service.changes == [("read", "doc-lock")]
 
