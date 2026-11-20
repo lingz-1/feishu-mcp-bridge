@@ -39,6 +39,13 @@ def main() -> int:
             scopes = set((record.scopes or "").split())
             print("PASS: saved user authorization found.")
             print("Saved token scope list:", ", ".join(sorted(scopes)) or "(provider did not report scopes)")
+            from scripts.token_status import describe
+            lifetime = describe(record, __import__("time").time())
+            print("Refresh token present:", "yes" if lifetime["refresh_token_present"] else "no")
+            print("Five-day session status:", lifetime["five_day_status"])
+            if not lifetime["refresh_token_present"]:
+                print("ACTION: To avoid logging in every ~2h, add user scope offline_access,")
+                print("publish it and reauthorize once; no cloud-doc scopes need to be reconfigured.")
             if scopes and "docx:document" not in scopes:
                 print("WARN: saved token does not list docx:document write scope.")
                 print("After publishing new USER scopes, re-run python -m scripts.oauth_login once.")
