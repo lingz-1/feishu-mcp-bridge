@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import time
 
 from mcp.server.auth.provider import AccessToken, RefreshToken
 from mcp.shared.auth import OAuthClientInformationFull
@@ -62,8 +63,6 @@ def _read_source(old_env: Path, root: Path) -> tuple[str, Path, dict]:
 
 
 def preview_old_oauth(old_env: Path, *, root: Path = ROOT) -> RecoveryPreview:
-    import time
-
     url, target, old = _read_source(old_env, root)
     has_target = False
     if target.is_file():
@@ -129,7 +128,7 @@ def restore_old_oauth(old_env: Path, *, root: Path = ROOT) -> RecoveryPreview:
         client_count=len(clients),
         active_refresh_count=sum(
             1 for item in refresh.values()
-            if item.expires_at is None or item.expires_at > __import__("time").time()
+            if item.expires_at is None or item.expires_at > time.time()
         ),
         has_target_registrations=False,
     )
