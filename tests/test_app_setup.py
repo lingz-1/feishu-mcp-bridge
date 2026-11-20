@@ -62,6 +62,53 @@ def test_config_save_preserves_custom_settings_and_comments(tmp_path, monkeypatc
     assert app_setup.read_values(tmp_path)["FEISHU_ENABLED"] == "true"
 
 
+def test_separate_ngrok_configs_are_saved_and_preserved(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_setup, "load_dotenv", lambda *args, **kwargs: None)
+    mcp_config = tmp_path / "mcp-account.yml"
+    callback_config = tmp_path / "feishu-account.yml"
+    mcp_config.write_text("version: 3\n", encoding="utf-8")
+    callback_config.write_text("version: 3\n", encoding="utf-8")
+    exe = tmp_path / "ngrok.exe"
+    exe.write_bytes(b"test")
+    values = {
+        **VALID, "NGROK_EXECUTABLE": str(exe),
+        "NGROK_MCP_CONFIG": str(mcp_config),
+        "NGROK_FEISHU_CONFIG": str(callback_config),
+        "FEISHU_CALLBACK_TUNNEL_ALWAYS_ON": "true",
+    }
+    assert app_setup.config_issues({**values, "FEISHU_ENABLED": "true"}) == []
+    app_setup.update_env(values, root=tmp_path)
+    actual = app_setup.read_values(tmp_path)
+    assert actual["NGROK_MCP_CONFIG"] == str(mcp_config)
+    assert actual["NGROK_FEISHU_CONFIG"] == str(callback_config)
+    assert actual["FEISHU_CALLBACK_TUNNEL_ALWAYS_ON"] == "true"
+    assert mcp_config.exists() and callback_config.exists()
+    app_setup.update_env({"FEISHU_CALLBACK_TUNNEL_ALWAYS_ON": "false"}, root=tmp_path)
+    assert app_setup.read_values(tmp_path)["FEISHU_CALLBACK_TUNNEL_ALWAYS_ON"] == "false"
+
+
+def test_ngrok_mcp_account_config_is_explicit_for_gui_start(tmp_path, monkeypatch):
+    exe = tmp_path / "ngrok.exe"
+    exe.write_bytes(b"test")
+    values = {
+        **VALID, "NGROK_EXECUTABLE": str(exe), "FEISHU_ENABLED": "true",
+    }
+    issues = app_setup.config_issues(values)
+    assert any("MCP" in issue and "ngrok" in issue for issue in issues)
+
+
+def test_missing_config_files_and_callback_requirement_are_detected(tmp_path):
+    values = {
+        **VALID, "FEISHU_ENABLED": "true",
+        "NGROK_MCP_CONFIG": str(tmp_path / "missing.yml"),
+        "NGROK_FEISHU_CONFIG": "",
+        "FEISHU_CALLBACK_TUNNEL_ALWAYS_ON": "true",
+    }
+    problems = app_setup.config_issues(values, require_ngrok=False)
+    assert any("不存在" in issue for issue in problems)
+    assert any("飞书回调" in issue and "配置文件" in issue for issue in problems)
+
+
 def test_configuration_invalid_does_not_overwrite_existing_file(tmp_path, monkeypatch):
     monkeypatch.setattr(app_setup, "load_dotenv", lambda *args, **kwargs: None)
     target = tmp_path / ".env"
