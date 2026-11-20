@@ -33,9 +33,9 @@ def supervisor_matches(process: psutil.Process, root: Path = ROOT) -> bool:
             return False
         args = process.cmdline()
         return any(
-            args[i:i + 3] == ["-m", "scripts.autostart_services"]
+            args[i:i + 2] == ["-m", "scripts.autostart_services"]
             for i in range(1, len(args))
-        ) or "-m scripts.autostart_services" in args
+        )
     except (psutil.NoSuchProcess, psutil.AccessDenied, OSError, ValueError):
         return False
 
