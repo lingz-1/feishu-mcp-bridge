@@ -31,6 +31,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面图标"; Flags: checkedonce
 
+[Dirs]
+; Create writable user-config directory before launching from Start Menu.
+; Keep it (with .env and encrypted OAuth files) across uninstall/reinstall.
+Name: "{localappdata}\FeishuMCP"; Flags: uninsneveruninstall
+
 [Files]
 Source: "{#SourcePath}..\dist\FeishuMCP\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
