@@ -81,6 +81,18 @@
 
 **注意：** ChatGPT 到 MCP 的 OAuth 是另一套授权。它的刷新授权失效时，需要在 ChatGPT 中重新连接并在图形界面点击「确认新连接授权」；飞书按钮不会修改 ChatGPT OAuth。调试授权时不要将完整浏览器 URL（含 state/授权码）、ngrok YAML authtoken 或加密令牌发送给别人。
 
+## 飞书授权报 20049（PKCE code challenge failed）
+
+错误 `HTTP 400, error=invalid_grant, code=20049` 是飞书 OAuth v3 返回的 **PKCE 校验失败**。官方文档要求使用 PKCE 时，换取令牌的 `code_verifier` 必须对应生成授权地址时的 `code_challenge`。它不是 ngrok 域名冲突，也不是 ChatGPT OAuth Client ID 丢失。
+
+1. 在 GUI 点击「配置 .env」，找到 **「飞书 OAuth 授权模式」**；默认保持 `pkce_s256`（推荐）。
+2. 若已经遇到 20049，并确认当前使用的是**含 App Secret 的飞书机密客户端**，可**手动**选择 `confidential_no_pkce`。保存时程序会再次要求确认；此模式继续提交 App Secret 和一次性 `state`，但不发送 PKCE challenge/verifier。请遵循应用官方配置和安全政策；不应对公共客户端这样做。
+3. 重新点击「重新授权飞书」，**必须打开新授权页面完成新授权**。不能刷新之前含有 `code` 的回调页面、不能复用旧授权码，也不会自动更换模式或重试已提交的 code。
+4. 当提示成功时，在 ChatGPT 中调用 `wiki_find_pages` 和 `wiki_read_page`，确认新授权真正生效。
+5. 若两种模式均失败，保留脱敏后的 HTTP 状态/飞书数字错误码即可。**不要发出带有 `code`、`state` 的浏览器 URL、App Secret、ngrok YAML 或授权令牌**。
+
+提示：20049 是服务端拒绝校验的结果；配置替代模式**并不能保证**解决所有实际应用环境中的异常。本工具默认不会取消 PKCE，必须由用户明确选择且适用机密客户端。原有 ChatGPT 注册及飞书加密授权文件不会被错误处理流程删除。
+
 ## 配置及数据路径
 
 安装版程序位于当前用户目录的 `%LOCALAPPDATA%\Programs\FeishuMCP\`；配置、加密授权、状态和日志存储在**独立**的 `%LOCALAPPDATA%\FeishuMCP\`：
