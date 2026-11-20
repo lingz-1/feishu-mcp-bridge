@@ -20,6 +20,12 @@ FEISHU_MCP_WRITE_ENABLED=true
 不需要再填写 `FEISHU_ALLOWED_DOCUMENT_IDS` 或每篇文档的 URL。
 查看 **[完整的简化配置和使用说明](docs/space-only-setup.md)**。
 
+完成飞书端实测后，直接按 **[ChatGPT ↔ MCP 读写联调](docs/chatgpt-mcp-integration.md)**
+执行：`ngrok http 8000` → 设置 `MCP_PUBLIC_URL` →
+`python -m scripts.selfhosted_mcp` →
+`python -m scripts.mcp_connection_check --remote`。
+只有账号允许完整 MCP 写工具时，才能从 ChatGPT 端真正修改飞书文档。
+
 ```cmd
 git pull
 python -m pip install -r requirements.txt
