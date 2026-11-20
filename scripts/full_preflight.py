@@ -1,0 +1,88 @@
+"""Single offline readiness + optional read-only live Docx preflight.
+
+No document contents, credentials or auth codes printed.
+Does not create, modify, delete or publish any Feishu resource.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+from bridge.config import load_config
+from bridge.doc_operations import make_service
+from bridge.feishu import FeishuError
+from bridge.user_oauth import OAuthConfig, UserTokenManager
+from scripts.feishu_smoke import parse_document_url
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--live", action="store_true",
+                        help="GET test document metadata to verify user API access.")
+    args = parser.parse_args()
+    cfg = load_config()
+    if not cfg.enabled:
+        print("FAIL: FEISHU_ENABLED must be true")
+        return 1
+    if not cfg.app_id or not cfg.app_secret:
+        print("FAIL: FEISHU_APP_ID / FEISHU_APP_SECRET missing")
+        return 1
+    try:
+        config = OAuthConfig.from_env()
+        manager = UserTokenManager(config)
+        try:
+            record = manager.store.load()
+            if record is None:
+                print("FAIL: no saved user OAuth token. Run scripts.oauth_login.")
+                return 1
+            scopes = set((record.scopes or "").split())
+            print("PASS: saved user authorization found.")
+            print("Saved token scope list:", ", ".join(sorted(scopes)) or "(provider did not report scopes)")
+            if scopes and "docx:document" not in scopes:
+                print("WARN: saved token does not list docx:document write scope.")
+                print("After publishing new USER scopes, re-run python -m scripts.oauth_login once.")
+            if cfg.allowed_document_ids:
+                print("PASS: Docx allowlist configured (count:", len(cfg.allowed_document_ids), ").")
+            else:
+                print("WARN: no Docx allowlist. Only exact FEISHU_DOC_URL can be read in test tool.")
+            if cfg.allowed_space_ids:
+                print("PASS: Wiki spaces allowlisted (count:", len(cfg.allowed_space_ids), ").")
+            else:
+                print("INFO: Wiki operations are disabled until FEISHU_ALLOWED_SPACE_IDS set.")
+            print(
+                "MCP write plans:",
+                "enabled (local approval required)" if os.getenv(
+                    "FEISHU_MCP_WRITE_ENABLED", "false"
+                ).lower() == "true" else "off (default)",
+            )
+            if not args.live:
+                print("DRY RUN PASS: no Feishu network request made.")
+                return 0
+        finally:
+            manager.close()
+
+        url = os.getenv("FEISHU_WRITE_TEST_DOC_URL", "").strip()
+        if not url:
+            print("FAIL: --live needs FEISHU_WRITE_TEST_DOC_URL.")
+            return 1
+        kind, doc_id = parse_document_url(url)
+        if kind != "docx" or doc_id not in cfg.allowed_document_ids:
+            print("FAIL: --live requires direct allowlisted /docx/ test document.")
+            return 1
+        service = make_service(cfg)
+        try:
+            info = service.get_meta(doc_id)
+            print("PASS: live user-authenticated metadata GET.")
+            print("Document ID allowlisted:", info.get("document_id") == doc_id)
+            print("Document revision:", info["revision_id"])
+            return 0
+        finally:
+            service.close()
+    except (FeishuError, ValueError) as exc:
+        print("FAIL:", exc)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
