@@ -77,8 +77,8 @@ FEISHU_ALLOWED_SPACE_IDS=你要操作的知识空间ID
 FEISHU_ALLOWED_DOCUMENT_IDS=你允许读写的Docx文档ID,测试文档ID
 # 普通文档创建位置，可选；无文件夹需求就留空
 FEISHU_ALLOWED_FOLDER_TOKENS=
-# 单独的可丢弃测试文档，必须为直接 /docx/ 地址
-FEISHU_WRITE_TEST_DOC_URL=https://你企业的域名.feishu.cn/docx/测试文档ID
+# 单独的可丢弃测试文档，支持直接 /docx/ 或知识库 /wiki/ 分享链接
+FEISHU_WRITE_TEST_DOC_URL=https://你企业的域名.feishu.cn/wiki/测试节点Token?fromScene=spaceOverview
 # MCP 写操作额外开关，第一次联调可先保持 false
 FEISHU_MCP_WRITE_ENABLED=false
 ```
@@ -88,6 +88,14 @@ FEISHU_MCP_WRITE_ENABLED=false
 **不要把正式面试知识库中的页面作为删除、更新测试对象。**
 
 ## 3. 集中进行真实读写联调
+
+如果你的测试文档链接是 /wiki/，可以先执行以下**只读**命令自动获得真正的知识空间 ID（space_id）和底层新版文档 ID（document_id），不用另建普通 Docx：
+
+```cmd
+python -m scripts.inspect_wiki_link
+```
+
+把输出的 `Wiki space_id` 配置到 `FEISHU_ALLOWED_SPACE_IDS`。**不能把 /wiki/ 后面的 token 填到 `FEISHU_ALLOWED_DOCUMENT_IDS` 充当 Docx ID**。如果使用 /wiki/ 测试，只需把所属空间加入白名单；在实际执行时脚本会先验证节点属于该空间，再访问底层 Docx。文档仍必须属于你可随意更改的独立测试页面。
 
 先执行不联网写入的预览：
 
