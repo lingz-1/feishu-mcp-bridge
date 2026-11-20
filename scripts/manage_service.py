@@ -6,6 +6,7 @@ and exact supervisor module invocation. No broad taskkill or name-only kill.
 from __future__ import annotations
 
 import os
+import json
 import subprocess
 import sys
 import time
@@ -47,27 +48,55 @@ def owned_supervisors(root: Path = ROOT) -> list[psutil.Process]:
     ]
 
 
-def stop(*, timeout: float = 12.0, root: Path = ROOT) -> int:
+def stop(*, timeout: float = 15.0, root: Path = ROOT) -> int:
+    """Request cooperative shutdown; never kill pythonw.exe or unrelated apps."""
     matches = owned_supervisors(root)
     if not matches:
         print("No bridge supervisor is running.")
         return 0
-    for process in matches:
-        try:
-            # Reconfirm identity immediately before signaling.
-            if supervisor_matches(process, root=root):
-                process.terminate()
-        except (psutil.NoSuchProcess, psutil.AccessDenied) as exc:
-            raise ServiceControlError(
-                "Cannot safely stop the verified MCP supervisor."
-            ) from exc
-    _, alive = psutil.wait_procs(matches, timeout=timeout)
-    if alive:
+    state = root / ".secrets" / "supervisor_instance.json"
+    request_file = root / ".secrets" / "supervisor_control.json"
+    try:
+        instance = json.loads(state.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
         raise ServiceControlError(
-            "Supervisor did not exit; refusing to force-kill or start a duplicate."
+            "Existing supervisor lacks safe-stop support. No process was terminated."
+        ) from exc
+    if len(matches) != 1:
+        raise ServiceControlError(
+            "Multiple supervisors detected; refusing ambiguous shutdown."
         )
-    print("Stopped verified Feishu MCP supervisor(s).")
-    return len(matches)
+    process = matches[0]
+    if (
+        int(instance.get("pid", -1)) != process.pid
+        or abs(float(instance.get("create_time", 0)) - process.create_time()) > 3
+        or not isinstance(instance.get("nonce"), str)
+        or len(instance["nonce"]) < 30
+        or not supervisor_matches(process, root=root)
+    ):
+        raise ServiceControlError(
+            "Supervisor identity mismatch; no process was terminated."
+        )
+    request = {
+        "command": "stop",
+        "pid": process.pid,
+        "nonce": instance["nonce"],
+        "requested_at": time.time(),
+    }
+    temp = root / ".secrets" / f"supervisor_control.{os.getpid()}.tmp"
+    try:
+        temp.write_text(json.dumps(request), encoding="utf-8")
+        os.replace(temp, request_file)
+    finally:
+        temp.unlink(missing_ok=True)
+    try:
+        process.wait(timeout=timeout)
+    except psutil.TimeoutExpired as exc:
+        raise ServiceControlError(
+            "Supervisor did not acknowledge stop; no force-kill was attempted."
+        ) from exc
+    print("Stopped verified Feishu MCP supervisor and its managed services.")
+    return 1
 
 
 def start(*, root: Path = ROOT) -> None:
