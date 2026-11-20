@@ -121,8 +121,11 @@ class WritePlanGate:
             raw.get("space_id") != space
             or raw.get("obj_type") != "docx"
             or raw.get("obj_token") != document
-            or raw.get("origin_space_id")
-            or raw.get("origin_node_token")
+            or raw.get("node_type") in ("shortcut", "link")
+            or (
+                raw.get("node_type") != "origin"
+                and (raw.get("origin_space_id") or raw.get("origin_node_token"))
+            )
         ):
             raise FeishuError(
                 "Wiki page moved or changed identity since approval; deletion denied."
