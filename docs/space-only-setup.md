@@ -32,6 +32,31 @@ python -m scripts.workspace_check
 
 ---
 
+# 正式使用：读写一体（不是只读）
+
+已验证用户身份下的 Wiki 目录浏览，以及空间模式下的真实页面创建、
+追加、替换、读回后，正式 MCP 应保留完整的飞书用户读写 Scope。
+**不要把 `FEISHU_USER_SCOPES` 配成 `docx:document:readonly wiki:wiki:readonly` 来启动编辑功能。**
+
+```dotenv
+FEISHU_ENABLED=true
+FEISHU_ALLOWED_SPACE_IDS=你的知识空间ID
+FEISHU_USER_SCOPES=docx:document wiki:wiki offline_access
+FEISHU_MCP_WRITE_ENABLED=true
+```
+
+加上现有的 App ID / Secret、此前已经成功的用户 OAuth 回调设置，就构成
+正式 Wiki 读写模式。`FEISHU_MCP_WRITE_ENABLED=true` **只配置一次**，
+不需要为日常创建、追加、替换和重命名手动输入 `WRITE`。
+`python -m scripts.workspace_check` 只是目录诊断命令，默认不修改已有页面；
+其只读输出不代表 MCP 只能读取。明确运行 `--demo` 可自动执行一次独立测试页的创建/编辑/读回，亦不再询问 `WRITE`。
+
+日常文档删除仍保留单独审批，防止不可逆误删；现有的
+飞书用户 OAuth 和 ChatGPT MCP OAuth 不需要因本次改动重做，只在实际新增
+权限范围、首次连接或凭证失效时按原有流程处理。
+
+---
+
 # 飞书 MCP：知识空间模式（推荐）
 
 本模式面向“在 ChatGPT 里直接管理飞书面试问答知识库”。**仅授权知识空间，不为每篇文档配置 ID/URL，也不为普通修改逐次使用终端确认。**
