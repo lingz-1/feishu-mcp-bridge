@@ -302,9 +302,9 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
             messagebox.showerror("配置未保存", str(exc), parent=win)
 
     def import_old():
-        picked = filedialog.askopenfilename(
-            parent=win, title="选择原项目中的 .env",
-            filetypes=[("环境配置", ".env"), ("所有文件", "*.*")]
+        picked = filedialog.askdirectory(
+            parent=win, title="选择原项目文件夹（包含 .env 和 .secrets）",
+            mustexist=True,
         )
         if not picked:
             return
