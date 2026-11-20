@@ -243,7 +243,16 @@ def main() -> None:
         LOG_FOLDER.mkdir(parents=True, exist_ok=True)
         os.startfile(LOG_FOLDER)
 
-    ttk.Button(utility, text="打开日志", command=open_logs).pack(side="left")
+    ttk.Button(utility, text="打开日志", command=open_logs).pack(side="left", padx=(0, 8))
+
+    def create_desktop_entry():
+        try:
+            path = install_service_controls.install_shortcuts()[0]
+            message_text.set("已创建唯一桌面入口：" + path.name)
+        except Exception as exc:
+            messagebox.showerror("创建桌面入口失败", str(exc))
+
+    ttk.Button(utility, text="创建桌面入口", command=create_desktop_entry).pack(side="left")
     tk.Label(card, textvariable=message_text, bg="#ffffff", fg="#475569",
              anchor="w", justify="left", wraplength=490,
              font=("Microsoft YaHei UI", 9)).pack(fill="x", pady=(5, 0))
