@@ -81,13 +81,15 @@ def test_register_only_secretless_public_clients(tmp_path):
     client = make_client()
     client.client_id = "bad-confidential-client"
     client.token_endpoint_auth_method = "client_secret_post"
-    with pytest.raises(RegistrationError, match="invalid_client_metadata"):
+    with pytest.raises(RegistrationError) as exc:
         asyncio.run(provider.register_client(client))
+    assert exc.value.error == "invalid_client_metadata"
     assert asyncio.run(provider.get_client(client.client_id)) is None
 
     other = make_client()
     other.client_id = "bad-public-with-secret"
     other.client_secret = "not-allowed"
-    with pytest.raises(RegistrationError, match="invalid_client_metadata"):
+    with pytest.raises(RegistrationError) as exc:
         asyncio.run(provider.register_client(other))
+    assert exc.value.error == "invalid_client_metadata"
     assert asyncio.run(provider.get_client(other.client_id)) is None
