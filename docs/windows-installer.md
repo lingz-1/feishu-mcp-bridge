@@ -50,6 +50,22 @@
 
 如果旧数据库丢失、Windows 凭据管理器的原密钥无法访问，或已经更换 MCP 固定域名，原 Client ID 无法凭空恢复。这时必须通过 ChatGPT 重新建立连接并完成新的本地授权。不要手工伪造 Client ID 或修改加密数据库。
 
+## 飞书用户 OAuth 授权迁移（与 ChatGPT OAuth 独立）
+
+如果可以运行 `wiki_status`，但 `wiki_find_pages` 返回 `No authorized Feishu user found`，新版可能缺少旧版的加密飞书用户授权文件。这和上面的 ChatGPT Client ID 恢复是**两种不同的数据**。
+
+在最新版 GUI，点击「停止」，然后选择 **「恢复旧版飞书用户授权」**。选择旧项目**文件夹**（其中应有 `.env` 和 `.secrets`），不用手动输入路径，也不用翻找隐藏的 `.env`。程序自动根据旧版 `FEISHU_APP_ID` 推导对应的 `user-oauth_<hash>.enc` 文件，并验证与新版 App ID 一致，且当前 Windows 用户的系统密钥确实可以解密。得到确认后才执行恢复。
+
+该操作：
+
+- 只迁移对应的加密用户授权文件；**不会修改任何 .env、ngrok 配置、ChatGPT OAuth 数据库或旧文件**。
+- 拒绝覆盖目标已有的授权文件；必须先停止旧/新版服务，且 MCP 端口空闲。
+- 不写死桌面、项目目录、Windows 用户名或盘符：旧文件在选择的文件夹内相对查找，新文件落在当前 Windows 用户的 `%LOCALAPPDATA%\\FeishuMCP\\.secrets`。
+- Windows 凭据管理器的加密密钥**不会复制**。不同 Windows 登录用户、重装系统或更换电脑无法仅凭 .enc 恢复，必须重新完成飞书官方授权。
+- `oauth_boot_status.json` 不参与当前认证实现；不是飞书令牌文件，迁移不依赖它，不能用它代替 `user-oauth_*.enc`。
+
+恢复后点击「启动」，重新尝试 `wiki_find_pages` 或 `wiki_read_page`；仅看 `wiki_status` 不能验证飞书用户令牌可用。
+
 ## 配置及数据路径
 
 安装版程序位于当前用户目录的 `%LOCALAPPDATA%\Programs\FeishuMCP\`；配置、加密授权、状态和日志存储在**独立**的 `%LOCALAPPDATA%\FeishuMCP\`：
