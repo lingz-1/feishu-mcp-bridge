@@ -1,4 +1,7 @@
-"""One-time Windows Startup installer; actual configuration lives ONLY in .env."""
+"""One Windows login autostart entry, controlled from the GUI.
+
+Does not modify OAuth credentials or force-stop manual MCP/ngrok processes.
+"""
 from __future__ import annotations
 
 import os
@@ -9,6 +12,7 @@ from bridge.deployment_config import ROOT, load_deployment_config
 from scripts.install_service_controls import install_shortcuts
 
 STARTUP_NAME = "Feishu-MCP-Bridge.cmd"
+SIGNATURE = "-m scripts.autostart_services"
 
 
 def startup_path() -> Path:
@@ -19,38 +23,53 @@ def startup_path() -> Path:
             / "Programs" / "Startup" / STARTUP_NAME)
 
 
-def install():
+def startup_enabled() -> bool:
+    target = startup_path()
+    try:
+        return target.is_file() and SIGNATURE in target.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return False
+
+
+def install_startup_only() -> Path:
     if os.name != "nt":
-        raise RuntimeError("Windows autostart installer requires Windows.")
-    config = load_deployment_config()
+        raise RuntimeError("Windows autostart requires Windows.")
+    load_deployment_config()
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     if not pythonw.is_file():
         raise RuntimeError("pythonw.exe missing in current Python installation.")
-    for item in (str(ROOT), str(pythonw)):
-        if '"' in item or "\n" in item or "\r" in item:
-            raise ValueError("Unsupported quotes/newlines in installation paths.")
+    if any('"' in item or "\n" in item or "\r" in item
+           for item in (str(ROOT), str(pythonw))):
+        raise ValueError("Unsupported quotes/newlines in installation paths.")
+
     target = startup_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(
-        '@echo off\n'
+    script = (
+        "@echo off\n"
         f'cd /d "{ROOT}"\n'
-        f'start "" /min "{pythonw}" -m scripts.autostart_services\n',
-        encoding="utf-8",
+        f'start "" /min "{pythonw}" -m scripts.autostart_services\n'
     )
-    shortcuts = install_shortcuts(python=Path(sys.executable))
-    print("PASS: Login startup installed:", target)
-    print("PASS: Desktop service controls:", len(shortcuts))
-    print("MCP tunnel:", config.mcp_domain, "-> localhost:", config.mcp_port)
-    print("ngrok config:", str(config.mcp_ngrok_config) if config.mcp_ngrok_config else "default current-user config")
-    print("Feishu callback tunnel mode:",
-          "always on" if config.callback_tunnel_always_on else "on demand (future UI)")
-    print("The supervisor reads .env at every new launch; no copied port snapshot.")
-    print("To activate, stop older manually started MCP/ngrok processes and log in again.")
+    if target.is_file():
+        previous = target.read_text(encoding="utf-8")
+        if SIGNATURE not in previous:
+            raise FileExistsError("Startup entry belongs to another application; refusing overwrite.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(script, encoding="utf-8")
+    return target
 
 
-def uninstall():
-    startup_path().unlink(missing_ok=True)
-    print("Startup entry removed; running processes are unaffected.")
+def install() -> None:
+    target = install_startup_only()
+    launcher = install_shortcuts(python=Path(sys.executable))[0]
+    print("PASS: Login autostart configured:", target)
+    print("PASS: One desktop GUI entry:", launcher)
+    print("No OAuth credentials were changed. The login entry starts on next user login.")
+
+
+def uninstall() -> None:
+    target = startup_path()
+    if target.is_file() and not startup_enabled():
+        raise FileExistsError("Startup entry does not belong to this app; refusing deletion.")
+    target.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
