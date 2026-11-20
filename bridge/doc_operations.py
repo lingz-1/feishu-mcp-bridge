@@ -289,7 +289,7 @@ class FeishuDocService:
 
     def create_wiki_doc(self, space_id: str, title: str, parent_node_token: str = "") -> dict:
         self.require_space(space_id)
-        body = {"obj_type": "docx", "title": validate_title(title)}
+        body = {"obj_type": "docx", "node_type": "origin", "title": validate_title(title)}
         if parent_node_token:
             self._check_parent(space_id, parent_node_token)
             body["parent_node_token"] = parent_node_token
