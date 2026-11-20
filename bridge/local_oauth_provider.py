@@ -41,7 +41,9 @@ _CALLBACK_REDIRECT = re.compile(
 _TICKET = re.compile(r"^[A-Za-z0-9_-]{20,120}$")
 _SCOPE = "feishu:read"
 _TOKEN_TTL = 3600
-_REFRESH_TTL = 7 * 24 * 3600
+# Each successful refresh rotates the token and extends the inactive window.
+# Local single-owner credentials are encrypted at rest in the OS-backed vault.
+_REFRESH_TTL = 30 * 24 * 3600
 _APPROVAL_TTL = 300
 
 
