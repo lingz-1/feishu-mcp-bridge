@@ -293,3 +293,57 @@ def test_old_client_does_not_reappear_without_legacy_state(tmp_path):
         public_mcp_url=MCP_URL, directory=tmp_path / "approvals"
     )
     assert asyncio.run(restarted.get_client("old-memory-only-client")) is None
+
+
+def test_write_client_grant_survives_restart_and_stays_encrypted(tmp_path):
+    provider = LocalApprovalProvider(
+        public_mcp_url=MCP_URL,
+        directory=tmp_path / "write-approvals",
+        allow_write=True,
+    )
+    client = make_client()
+    asyncio.run(provider.register_client(client))
+    first = provider._issue(client.client_id, ["feishu:read", "feishu:write"], MCP_URL)
+
+    raw_database = provider.state_store.path.read_bytes()
+    assert first.access_token.encode("utf-8") not in raw_database
+    assert first.refresh_token.encode("utf-8") not in raw_database
+    assert client.client_id.encode("utf-8") not in raw_database
+
+    restarted = LocalApprovalProvider(
+        public_mcp_url=MCP_URL,
+        directory=tmp_path / "write-approvals",
+        allow_write=True,
+    )
+    loaded_client = asyncio.run(restarted.get_client(client.client_id))
+    assert loaded_client is not None
+    assert loaded_client.scope == "feishu:read feishu:write"
+
+    loaded_access = asyncio.run(restarted.load_access_token(first.access_token))
+    assert loaded_access is not None
+    assert loaded_access.scopes == ["feishu:read", "feishu:write"]
+
+    old_refresh = asyncio.run(
+        restarted.load_refresh_token(loaded_client, first.refresh_token)
+    )
+    assert old_refresh is not None
+    rotated = asyncio.run(restarted.exchange_refresh_token(
+        loaded_client, old_refresh, ["feishu:read", "feishu:write"]
+    ))
+    assert rotated.refresh_token != first.refresh_token
+
+    again = LocalApprovalProvider(
+        public_mcp_url=MCP_URL,
+        directory=tmp_path / "write-approvals",
+        allow_write=True,
+    )
+    persisted_client = asyncio.run(again.get_client(client.client_id))
+    assert persisted_client is not None
+    assert asyncio.run(
+        again.load_refresh_token(persisted_client, first.refresh_token)
+    ) is None
+    current = asyncio.run(
+        again.load_refresh_token(persisted_client, rotated.refresh_token)
+    )
+    assert current is not None
+    assert current.scopes == ["feishu:read", "feishu:write"]
