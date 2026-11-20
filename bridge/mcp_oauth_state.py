@@ -15,10 +15,11 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken
 
 from .feishu import FeishuError
+from .runtime_paths import ROOT
 
 class PersistentOAuthStore:
     def __init__(self, public_url: str, *, path: Path | None = None):
-        root = Path(__file__).resolve().parent.parent / ".secrets"
+        root = ROOT / ".secrets"
         self.path = path or root / "mcp_oauth.sqlite3"
         self.service = "feishu-mcp-bridge"
         self.account = "mcp-oauth:" + hashlib.sha256(public_url.encode()).hexdigest()[:24]
