@@ -1,3 +1,19 @@
+## Windows 长期运行（OAuth 持久化 + 登录自动启动）
+
+新版支持 ChatGPT OAuth 客户端/令牌加密保存，重启 8000 后保留有效授权；
+可用一条命令安装开机登录启动项（MCP + 固定域名 ngrok，自动重试进程）。
+详细步骤：[Windows 持久化部署](docs/windows-persistent-deployment.md)。
+
+```cmd
+python -m scripts.install_autostart
+```
+
+第一次升级仍可能需要重新授权一次；之后不需每日 CMD 启动。
+飞书回调 8567 只在重新授权时需要监听，并非普通 MCP 读写常驻依赖。
+保留现有 OAuth 认证，不使用 No Authentication。
+
+---
+
 # 推荐：飞书知识空间模式（无需文档 ID）
 
 已完成用户 OAuth 和测试文档读写后，**正式模式就是知识库读写一体**。
