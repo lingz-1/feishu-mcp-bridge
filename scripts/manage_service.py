@@ -16,6 +16,7 @@ from pathlib import Path
 import psutil
 
 from bridge.deployment_config import ROOT
+from bridge.runtime_paths import is_frozen, command_for
 
 
 class ServiceControlError(RuntimeError):
@@ -29,14 +30,19 @@ def supervisor_matches(process: psutil.Process, root: Path = ROOT) -> bool:
         if process.pid == current.pid or process.username() != current.username():
             return False
         executable = ntpath.basename(process.exe()).lower()
-        if executable not in ("python.exe", "pythonw.exe"):
-            return False
         if Path(process.cwd()).resolve() != root.resolve():
             return False
         args = process.cmdline()
-        return any(
-            args[i:i + 2] == ["-m", "scripts.autostart_services"]
-            for i in range(1, len(args))
+        if is_frozen():
+            return (
+                executable == ntpath.basename(sys.executable).lower()
+                and any(args[i:i + 2] == ["--bridge-mode", "supervisor"]
+                        for i in range(1, len(args)))
+            )
+        return (
+            executable in ("python.exe", "pythonw.exe")
+            and any(args[i:i + 2] == ["-m", "scripts.autostart_services"]
+                    for i in range(1, len(args)))
         )
     except (psutil.NoSuchProcess, psutil.AccessDenied, OSError, ValueError):
         return False
@@ -104,12 +110,16 @@ def start(*, root: Path = ROOT) -> None:
     if owned_supervisors(root):
         print("Feishu MCP supervisor is already running; no duplicate started.")
         return
-    python = Path(sys.executable)
-    pythonw = python.with_name("pythonw.exe")
-    if os.name != "nt" or not pythonw.is_file():
+    if os.name != "nt":
+        raise ServiceControlError("Windows is required to start.")
+    if not is_frozen() and not Path(sys.executable).with_name("pythonw.exe").is_file():
         raise ServiceControlError("Windows pythonw.exe is required to start.")
+    root.mkdir(parents=True, exist_ok=True)
     subprocess.Popen(
-        [str(pythonw), "-m", "scripts.autostart_services"],
+        command_for("supervisor", executable=(
+            str(Path(sys.executable).with_name("pythonw.exe"))
+            if not is_frozen() else sys.executable
+        )),
         cwd=str(root),
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
