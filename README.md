@@ -188,16 +188,20 @@ python -m scripts.full_write_smoke --execute
 
 该脚本仅在本机输入 `WRITE` 后修改测试文档，连续验证追加、更新、删除和读回；失败不会自动重试。
 
-### Windows 日常使用：登录自动启动 MCP 和 ngrok
+### Windows 日常使用：一个图形化管理窗口
 
-完成一次性安装后，Windows 当前用户登录时自动启动本地 MCP + 固定域名 ngrok 隧道；MCP/隧道意外退出会尝试重启。桌面有开始、停止、重启、查看状态四个快捷命令。
+Windows 当前用户登录后可自动启动本地 MCP + 固定域名 ngrok 隧道，MCP/隧道意外退出会尝试重启。**默认不强制开启自启动，由 GUI 开关控制。**
+
+首次运行：
 
 ```cmd
 python -m pip install -r requirements.txt
 python -m pytest -q tests
-python -m scripts.install_autostart
+python -m scripts.feishu_mcp_gui
 ```
 
-切换到自动启动前，先自行关闭手动运行的 MCP/ngrok 窗口，避免 8000 端口和 ngrok 域名冲突。不应使用任务管理器结束无关的 Python/ngrok 进程。
+在窗口点击“创建桌面入口”，以后只需双击桌面的 **Feishu-MCP-管理界面.cmd**。所有启动、停止、重启、查看状态、联网检查、Windows 登录自启动设置都在这一个窗口内操作。
 
-详细安装、配置、恢复、注销及注意事项请查看 [Windows 登录自动启动与 OAuth 免重复授权](docs/windows-login-autostart.md)。
+切换到后台管理前，先自行关闭原先手动运行的 MCP/ngrok 窗口，避免 8000 端口和 ngrok 域名冲突；程序不会结束无关进程，不会更改 OAuth 数据。
+
+参阅 [飞书 MCP 图形化管理与登录自启动](docs/windows-login-autostart.md)。
