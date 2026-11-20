@@ -57,7 +57,7 @@ def test_config_save_preserves_custom_settings_and_comments(tmp_path, monkeypatc
     saved = (tmp_path / ".env").read_text(encoding="utf-8")
     assert "# important user settings" in saved
     assert "CUSTOM_RETAIN=keep-me" in saved
-    assert "MCP_PORT=8133" in saved
+    assert app_setup.read_values(tmp_path)["MCP_PORT"] == "8133"
     assert app_setup.read_values(tmp_path)["FEISHU_APP_SECRET"] == VALID["FEISHU_APP_SECRET"]
     assert app_setup.read_values(tmp_path)["FEISHU_ENABLED"] == "true"
 
