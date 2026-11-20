@@ -347,3 +347,13 @@ def test_write_client_grant_survives_restart_and_stays_encrypted(tmp_path):
     )
     assert current is not None
     assert current.scopes == ["feishu:read", "feishu:write"]
+
+
+def test_mcp_refresh_token_has_30_day_inactivity_window(tmp_path):
+    provider, client = setup(tmp_path)
+    before = time.time()
+    token = provider._issue(client.client_id, ["feishu:read"], MCP_URL)
+    issued = asyncio.run(provider.load_refresh_token(client, token.refresh_token))
+    assert issued is not None
+    remaining = issued.expires_at - before
+    assert 29 * 86400 < remaining <= 31 * 86400
