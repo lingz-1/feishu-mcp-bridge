@@ -1,75 +1,96 @@
-"""One Windows login autostart entry, controlled from the GUI.
+"""Silent Windows logon autostart as an app shortcut, not a CMD batch file.
 
-Does not modify OAuth credentials or force-stop manual MCP/ngrok processes.
+A normal .lnk in current-user Startup launches pythonw.exe without a console.
+Existing encrypted OAuth state, domain, and running processes are untouched.
 """
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
 from bridge.deployment_config import ROOT, load_deployment_config
-from scripts.install_service_controls import install_shortcuts
+from scripts.install_service_controls import (
+    _windows_shell, _write_shortcut, ensure_app_icon, install_shortcuts,
+)
 
-STARTUP_NAME = "Feishu-MCP-Bridge.cmd"
+STARTUP_NAME = "飞书 MCP 后台服务.lnk"
+LEGACY_STARTUP_NAME = "Feishu-MCP-Bridge.cmd"
 SIGNATURE = "-m scripts.autostart_services"
 
 
 def startup_path() -> Path:
-    appdata = os.environ.get("APPDATA")
-    if not appdata:
-        raise RuntimeError("APPDATA missing. Install under your own Windows user.")
-    return (Path(appdata) / "Microsoft" / "Windows" / "Start Menu"
-            / "Programs" / "Startup" / STARTUP_NAME)
+    return Path(_windows_shell().SpecialFolders("Startup")) / STARTUP_NAME
 
 
-def startup_enabled() -> bool:
-    target = startup_path()
+def legacy_startup_path() -> Path:
+    return startup_path().with_name(LEGACY_STARTUP_NAME)
+
+
+def _owns_shortcut(path: Path) -> bool:
+    if not path.is_file():
+        return False
     try:
-        return target.is_file() and SIGNATURE in target.read_text(encoding="utf-8")
+        old = _windows_shell().CreateShortcut(str(path))
+        return (
+            old.Arguments.strip() == SIGNATURE
+            and Path(old.WorkingDirectory).resolve() == ROOT.resolve()
+            and Path(old.TargetPath).name.lower() == "pythonw.exe"
+        )
+    except (OSError, ValueError):
+        return False
+
+
+def _owns_legacy_cmd(path: Path) -> bool:
+    try:
+        content = path.read_text(encoding="utf-8")
+        return SIGNATURE in content and f'cd /d "{ROOT}"' in content
     except (OSError, UnicodeError):
         return False
 
 
+def startup_enabled() -> bool:
+    return _owns_shortcut(startup_path()) or _owns_legacy_cmd(legacy_startup_path())
+
+
 def install_startup_only() -> Path:
-    if os.name != "nt":
-        raise RuntimeError("Windows autostart requires Windows.")
     load_deployment_config()
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     if not pythonw.is_file():
-        raise RuntimeError("pythonw.exe missing in current Python installation.")
-    if any('"' in item or "\n" in item or "\r" in item
-           for item in (str(ROOT), str(pythonw))):
-        raise ValueError("Unsupported quotes/newlines in installation paths.")
-
+        raise RuntimeError("pythonw.exe missing in current Python environment.")
+    legacy = legacy_startup_path()
+    if legacy.is_file() and not _owns_legacy_cmd(legacy):
+        raise FileExistsError("Existing legacy startup entry is not owned by this project.")
     target = startup_path()
-    script = (
-        "@echo off\n"
-        f'cd /d "{ROOT}"\n'
-        f'start "" /min "{pythonw}" -m scripts.autostart_services\n'
+    _write_shortcut(
+        shell=_windows_shell(), target=target,
+        pythonw=pythonw, icon=ensure_app_icon(),
+        arguments=SIGNATURE,
     )
-    if target.is_file():
-        previous = target.read_text(encoding="utf-8")
-        if SIGNATURE not in previous:
-            raise FileExistsError("Startup entry belongs to another application; refusing overwrite.")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(script, encoding="utf-8")
+    # Remove only the old project's self-identified batch startup entry,
+    # after the new shortcut was successfully committed.
+    if _owns_legacy_cmd(legacy):
+        legacy.unlink()
     return target
 
 
 def install() -> None:
     target = install_startup_only()
-    launcher = install_shortcuts(python=Path(sys.executable))[0]
-    print("PASS: Login autostart configured:", target)
-    print("PASS: One desktop GUI entry:", launcher)
-    print("No OAuth credentials were changed. The login entry starts on next user login.")
+    shortcuts = install_shortcuts(python=Path(sys.executable))
+    print("PASS: Silent Windows login startup installed:", target)
+    print("PASS: Application shortcuts:", ", ".join(str(s) for s in shortcuts))
+    print("OAuth authorization and existing processes were not changed.")
 
 
 def uninstall() -> None:
     target = startup_path()
-    if target.is_file() and not startup_enabled():
-        raise FileExistsError("Startup entry does not belong to this app; refusing deletion.")
+    legacy = legacy_startup_path()
+    if target.is_file() and not _owns_shortcut(target):
+        raise FileExistsError("Startup shortcut is not owned by this project; refusing deletion.")
+    if legacy.is_file() and not _owns_legacy_cmd(legacy):
+        raise FileExistsError("Legacy startup entry is not owned by this project; refusing deletion.")
     target.unlink(missing_ok=True)
+    if legacy.is_file():
+        legacy.unlink()
 
 
 if __name__ == "__main__":
