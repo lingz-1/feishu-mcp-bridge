@@ -133,5 +133,5 @@ OAuth protected resource 与 authorization-server discovery 返回 200，
 - [ ] ChatGPT 创建测试页，随后读回验证
 
 注意：当前自建 MCP OAuth 提供者是单用户开发实现，OAuth 客户端和令牌在
-进程内存中；重启服务可能导致 ChatGPT 连接失效而需要再次连接。
-若要长期无人值守，应进一步验证运行稳定性及持久化授权方案。
+本机加密 SQLite 中；若客户端注册和刷新令牌仍有效，服务正常重启后应能恢复同一 ChatGPT MCP 连接。临时批准文件与授权码仍仅在内存中，重启会失效。
+首次从早期内存版本升级，需要完整授权一次，不能恢复已丢失的旧 Client ID。验证方法见下方。
