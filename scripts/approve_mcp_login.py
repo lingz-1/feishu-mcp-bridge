@@ -11,7 +11,9 @@ import sys
 import time
 from pathlib import Path
 
-DIRECTORY = Path(__file__).resolve().parent.parent / ".secrets" / "mcp_pending"
+from bridge.runtime_paths import ROOT
+
+DIRECTORY = ROOT / ".secrets" / "mcp_pending"
 
 
 def main() -> int:

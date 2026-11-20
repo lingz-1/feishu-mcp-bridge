@@ -5,8 +5,9 @@ OAuth access is granted ONLY by an explicit, local-shell action:
 There is NO public approve endpoint. The remote public page cannot create a
 grant, and the SDK validates PKCE S256 at the token endpoint.
 
-This is a single-process, in-memory authorization server: restart invalidates
-registered OAuth clients and refresh tokens, requiring a new ChatGPT connection.
+ChatGPT OAuth client registrations and unexpired grants are restored from
+encrypted SQLite using a key kept in the operating system credential vault.
+Short-lived browser approvals and authorization codes still live in RAM.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, PlainTextResponse
 
 from bridge.config import load_config
+from bridge.runtime_paths import ROOT
 from bridge.local_oauth_provider import LocalApprovalProvider
 from bridge.mcp_workspace_tools import install_workspace_tools
 from bridge.doc_operations import make_service
@@ -34,7 +36,7 @@ def build_app():
     if config.host != "127.0.0.1":
         raise ValueError("MCP_HOST must be 127.0.0.1, not a public bind address.")
     public_url = os.getenv("MCP_PUBLIC_URL", "").strip()
-    directory = Path(__file__).resolve().parent.parent / ".secrets" / "mcp_pending"
+    directory = ROOT / ".secrets" / "mcp_pending"
     allow_write = os.getenv("FEISHU_MCP_WRITE_ENABLED", "false").lower() == "true"
     provider = LocalApprovalProvider(
         public_mcp_url=public_url, directory=directory, allow_write=allow_write
@@ -75,7 +77,10 @@ def build_app():
             "<meta charset='utf-8'><title>MCP connection awaiting approval</title>"
             "</head><body><h3>Waiting for local owner's approval</h3>"
             "<p>Return to the computer running Feishu MCP Bridge.</p>"
-            "<p>In the project terminal run: "
+            "<p>Open the local Feishu MCP manager GUI and click "
+            "<strong>Confirm new connection / 确认新连接授权</strong>. "
+            "Review the client and requested scopes before approving.</p>"
+            "<p>Command-line fallback: "
             "<code>python -m scripts.approve_mcp_login</code></p>"
             "<p>This page checks approval every 3 seconds for at most 5 minutes.</p>"
             "</body></html>"

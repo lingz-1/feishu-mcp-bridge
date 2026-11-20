@@ -4,7 +4,7 @@
 
 本方案**不调用 OpenAI API，不消耗 ChatGPT Work/Codex 配额**。它使用 ChatGPT 插件自定义 MCP 的 OAuth 功能、SDK v2 自带 OAuth DCR/PKCE、你已经加密保存的飞书用户令牌，以及你在**本机 CMD 明确批准**首次登录的动作。ngrok 隧道只负责 HTTPS 转发。
 
-> **开发实验版，不是正式生产部署。** OAuth 客户注册与访问/刷新令牌目前只保存在服务器内存；重启服务需要在 ChatGPT 中重新连接/授权。仅限本人使用，先验证只读工具，写入待开发。
+> **单用户开发版本，不是正式生产部署。** OAuth 客户注册和未到期的 Access/Refresh Token 加密保存在 `.secrets/mcp_oauth.sqlite3`，加密密钥由操作系统凭据库管理。正常重启可恢复授权；短期批准请求和授权码仍保存在内存。首次迁移需要重新授权一次，旧内存 Client ID 不能复原。
 
 ## 1. 获取代码、验证测试
 
@@ -110,7 +110,7 @@ python -m scripts.approve_mcp_login
 - **绝不把之前的 No authentication MCP 连接指向真实文档服务**。仍应保留服务端的 OAuth 校验。
 - 没有任何公开的批准接口；批准文件只能在本机 `.secrets/mcp_pending` 下创建，且被 .gitignore 排除。
 - OAuth 的客户端回调只允许 `chatgpt.com` 官方地址，令牌只允许访问当前精确的 `MCP_PUBLIC_URL`，权限限制为 `feishu:read`。
-- OAuth 授权码一次性、短期有效；刷新令牌按次轮换，内存中的 OAuth 令牌在重启后失效。
+- OAuth 授权码一次性、短期有效，重启时失效；客户端注册和未过期 Access/Refresh Token 加密持久化，刷新令牌按次轮换，正常重启不应丢失授权。
 - 这个阶段只开放读取；没有创建、编辑、删除文档的工具。
 - 不要在聊天中发送完整 OAuth 回调 URL、code、App Secret、access_token、refresh_token 或任意授权密钥。
 - **升级为长期服务前必须评审认证实现、存储恢复、审计、断连撤销与部署配置**；这个版本仅为本人开发验证。

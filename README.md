@@ -145,7 +145,7 @@ python -m pytest -q tests
 
 填写本机 `MCP_PUBLIC_URL=https://你的固定ngrok域名/mcp`，将 ngrok 转发到端口 8000，运行 `python -m scripts.selfhosted_mcp`，然后通过 ChatGPT 插件 OAuth 连接。首次授权必须在本机运行 `python -m scripts.approve_mcp_login` 并输入 `APPROVE`。
 
-这是开发验证方案，OAuth 授权状态只在内存中，重启后需重新连接。绝不使用匿名 Cloudflare/ngrok MCP 转发读取真实飞书文档。
+这是单用户开发部署方案：ChatGPT MCP 客户端注册和未过期授权使用 Windows 凭据管理器密钥加密保存到 `.secrets/mcp_oauth.sqlite3`，正常重启可恢复连接；临时审批和授权码不会持久化。首次切换到持久化实现仍可能需要重新完成一次 MCP 授权。可用 `python -m scripts.check_mcp_oauth_state` 在本机查看安全的客户端/授权数量。绝不使用匿名 Cloudflare/ngrok MCP 转发读取真实飞书文档。
 
 
 ## 当前优先级：飞书文档写入联调
@@ -187,3 +187,33 @@ python -m scripts.full_write_smoke --execute
 ```
 
 该脚本仅在本机输入 `WRITE` 后修改测试文档，连续验证追加、更新、删除和读回；失败不会自动重试。
+
+## Windows 安装版（无需 Python）
+
+**直接下载 [Feishu MCP Windows 安装包](https://github.com/lingz-1/feishu-mcp-bridge/releases/tag/windows-preview)**：选择 `FeishuMCP-Setup.exe`（推荐）或 `FeishuMCP-Portable.zip`（便携版，解压后运行 `FeishuMCP.exe`）。
+
+首次打开自动提示配置，填写飞书应用 ID/Secret、知识空间、固定 MCP HTTPS 域名及 ngrok 路径；也可点击「导入原项目配置」保留旧的加密 OAuth 记录。用户配置仅保存在本机 `%LOCALAPPDATA%\FeishuMCP\.env`，不会随升级被覆盖。
+
+**不需要 Python、pip 或 CMD 来启动 MCP。** ngrok 仍需独立安装并配置自己的账号/固定域名，飞书用户授权与官方回调设置同样需要完成。详情见 [Windows 安装版和配置向导](docs/windows-installer.md)。`git clone` 用于下载源代码，直接使用软件请下载 Release 安装包。
+
+---
+
+### Windows 日常使用：一个图形化管理窗口
+
+Windows 当前用户登录后可自动启动本地 MCP + 固定域名 ngrok 隧道，MCP/隧道意外退出会尝试重启。**默认不强制开启自启动，由 GUI 开关控制。**
+
+首次运行：
+
+```cmd
+python -m pip install -r requirements.txt
+python -m pytest -q tests
+python -m scripts.feishu_mcp_gui
+```
+
+新建 ChatGPT MCP 连接时，在窗口点击**确认新连接授权**，核对客户端/权限并点击确认；不必再打开 CMD 执行 `approve_mcp_login`。已有有效授权不需要重复确认。
+
+在窗口点击 **安装应用快捷方式**，程序会在桌面和 Windows 开始菜单创建 **Feishu MCP** 应用入口（`.lnk`，直接启动 `pythonw.exe`，不再弹出 CMD）。以后可双击图标、从开始菜单搜索或固定到任务栏。所有启停、重启、检查状态和授权确认仍在同一窗口内。
+
+切换到后台管理前，先自行关闭原先手动运行的 MCP/ngrok 窗口，避免 8000 端口和 ngrok 域名冲突；程序不会结束无关进程，不会更改 OAuth 数据。
+
+参阅 [飞书 MCP 图形化管理与登录自启动](docs/windows-login-autostart.md)。

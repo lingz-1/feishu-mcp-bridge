@@ -2,8 +2,8 @@
 
 Only Wiki spaces configured in FEISHU_ALLOWED_SPACE_IDS are visible.
 Normal edits execute in one authenticated MCP tool call once the operator has
-enabled FEISHU_MCP_WRITE_ENABLED=true. Destructive block deletion still needs
-a local one-time approval. No tool accepts arbitrary document ID or URL.
+enabled FEISHU_MCP_WRITE_ENABLED=true. Destructive block deletion uses an authenticated, one-time chat confirmation.
+No tool accepts arbitrary document ID or URL.
 """
 from __future__ import annotations
 
@@ -12,12 +12,19 @@ import os
 from .doc_operations import FeishuDocService
 from .feishu import FeishuError
 from .wiki_workspace import WikiWorkspace
-from .write_gate import WritePlanGate
+from .chat_deletion import ChatDeletionGate
 
 
 def install_workspace_tools(mcp, service: FeishuDocService, *, require_http_auth: bool):
     workspace = WikiWorkspace(service)
-    gate = WritePlanGate(service)
+    gate = ChatDeletionGate(service)
+
+    def caller_identity():
+        from mcp.server.auth.middleware.auth_context import get_access_token
+        grant = get_access_token()
+        if grant is None or not getattr(grant, 'client_id', None):
+            raise FeishuError('Authenticated MCP client identity required.')
+        return f'{grant.client_id}:{getattr(grant, "subject", "")}'
 
     def check_auth(*, writing: bool = False):
         if require_http_auth:
@@ -67,8 +74,18 @@ def install_workspace_tools(mcp, service: FeishuDocService, *, require_http_auth
 
         If the title occurs more than once, use full Wiki path from wiki_find_pages.
         Optionally use space when there are several authorized knowledge spaces.
+        The full text is returned in body_text (not the MCP-reserved content key).
         """
-        return safe(lambda: workspace.read(page, space=space))
+        # Do not expose a top-level "content" key in a tool result.
+        # Some MCP client adapters treat it as their own CallToolResult
+        # content envelope and silently drop the rest of a successful read.
+        # Keep WikiWorkspace.read's internal API unchanged.
+        def read_for_mcp():
+            result = workspace.read(page, space=space)
+            result["body_text"] = result.pop("content")
+            return result
+
+        return safe(read_for_mcp)
 
     @mcp.tool()
     def wiki_read_page_blocks(page: str, space: str = "", page_token: str = "") -> dict:
@@ -135,22 +152,29 @@ def install_workspace_tools(mcp, service: FeishuDocService, *, require_http_auth
     ) -> dict:
         """Prepare removal of ONE exact top-level paragraph from a Wiki page.
 
-        Destructive operation: creates a plan only. The owner must approve it
-        in a local terminal with python -m scripts.approve_write; no deletion
-        happens until wiki_execute_approved_deletion is called afterward.
+        Creates an expiring, one-time preview bound to the authenticated client.
+        Show the exact target and request explicit ChatGPT conversation approval
+        before calling wiki_execute_confirmed_deletion; no local shell required.
         """
         return safe(
             lambda: workspace.preview_delete_paragraph(
-                page, exact_text, gate, space=space
+                page, exact_text, gate, space=space,
+                owner=caller_identity()
             ),
             writing=True,
         )
 
     @mcp.tool()
-    def wiki_execute_approved_deletion(plan_id: str) -> dict:
-        """Execute a locally approved, one-time destructive deletion plan.
+    def wiki_execute_confirmed_deletion(plan_id: str, confirmed: bool = False) -> dict:
+        """Delete one previewed paragraph after explicit confirmation in chat.
 
-        Only after the owner runs python -m scripts.approve_write and types
-        APPROVE on their own computer. Never automatically retry.
+        Never call based solely on an initial delete request. Show the exact
+        preview and obtain a separate, affirmative user confirmation first.
+        The server enforces OAuth write scope, client binding, single use,
+        expiry, Wiki boundaries and revision checks. No automatic retries.
         """
-        return safe(lambda: gate.execute(plan_id), writing=True)
+        return safe(
+            lambda: gate.execute(plan_id, confirmed=confirmed,
+                                 owner=caller_identity()),
+            writing=True,
+        )

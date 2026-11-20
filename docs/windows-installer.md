@@ -1,0 +1,46 @@
+# Windows 安装包与首次配置
+
+这个版本会由 GitHub Actions 在 Windows 环境构建 **FeishuMCP-Setup.exe**（安装版）和 **FeishuMCP-Portable.zip**（便携版，包含可直接运行的 FeishuMCP.exe 和依赖目录）。
+
+**推荐普通用户下载安装包，而不是 git clone 后执行 Python 命令**：
+
+- [GitHub Releases：Windows 安装包（预览版）](https://github.com/lingz-1/feishu-mcp-bridge/releases/tag/windows-preview)
+- [GitHub Actions：安装包自动构建记录](https://github.com/lingz-1/feishu-mcp-bridge/actions/workflows/build-windows-app.yml)
+
+## 新用户
+
+1. 下载并运行 **FeishuMCP-Setup.exe**，不需要安装 Python、pip、Git，也不需要运行 `.cmd`。
+2. 从桌面或开始菜单打开 **Feishu MCP**。**首次打开自动弹出配置向导**，若关闭可随时在窗口点击「配置 .env」。
+3. 填写飞书应用 ID、Secret、允许访问的 Wiki 空间 ID、固定 MCP HTTPS 地址等信息；可选择 ngrok.exe 路径（若已配置到 PATH 则留空）。点击保存时校验格式，不会上传配置。
+4. 根据引导在飞书开放平台设置应用权限及用户授权；ngrok 账号、固定域名也必须在 ngrok 官方工具中配置完毕。**ngrok 未内置于安装包**，没有 ngrok 时不能启动公网隧道。
+5. 配置和授权就绪后，在 GUI 点击「启动」，再在 ChatGPT 连接固定的 `MCP_PUBLIC_URL` 并按图形界面确认新连接授权。
+
+其中第 4 步使用的飞书用户 OAuth 授权需要已有的回调隧道及飞书开放平台配置；**配置向导不等于自动获取飞书用户授权**。安装包仅替代 Python 环境、启动脚本与手动编辑 .env，不能绕过第三方官方授权流程。
+
+## 旧版 Python 用户迁移（保留授权）
+
+**不要删除原来项目中的 `.env`、`.secrets` 或 Windows Credential Manager 凭据。**
+
+1. 先在旧版 GUI 中停止旧 MCP 和 ngrok 后台服务，避免端口和 ngrok 固定域名冲突。
+2. 安装并打开 EXE；在首次配置窗口点击「导入原项目配置」，选择旧仓库的 `.env`。
+3. 应用按用户确认，复制原 `.env`、MCP 加密 OAuth 数据库和飞书加密授权文件，**不会复制令牌明文，也不会删除原件**。目标已有配置/授权时拒绝覆盖。
+4. 使用**同一个 Windows 登录用户**和**相同的固定 MCP 域名**启动新版，核对 OAuth 授权和 `wiki_status`。
+
+若迁移时原服务正在写 OAuth SQLite，先停止旧服务再导入；不要强行复制正在更新的凭据。OAuth 的 Windows 凭据管理器密钥不能凭安装包迁移到其他 Windows 用户或电脑。
+
+## 配置及数据路径
+
+安装版程序位于当前用户目录的 `%LOCALAPPDATA%\Programs\FeishuMCP\`；配置、加密授权、状态和日志存储在**独立**的 `%LOCALAPPDATA%\FeishuMCP\`：
+
+- `%LOCALAPPDATA%\FeishuMCP\.env`
+- `%LOCALAPPDATA%\FeishuMCP\.secrets\`
+
+安装/升级/卸载不主动删除用户配置与加密授权，也不提交到 Git。应用不需要管理员权限。便携版 EXE 仍使用同样的配置目录。
+
+**安全注意**：`.env` 中包含飞书 App Secret，不要发给别人、提交 GitHub 或上传未经脱敏的诊断日志。
+
+## 对源码开发者
+
+`git clone` 获得的是源代码，不会把每次构建的几十或数百 MB 二进制文件写入 Git 历史。每次推送到 `feat/chat-confirmed-wiki-deletion` 会构建 Windows EXE 和安装包，自动测试后上传 GitHub Actions 构建产物，并尝试更新 `windows-preview` 预发布版本。
+
+如果直接运行仓库里的 Python 开发版，原有仓库根目录的 `.env` 和 `.secrets` 路径不变，不影响旧版配置；只有**打包版**使用 `%LOCALAPPDATA%\FeishuMCP`。

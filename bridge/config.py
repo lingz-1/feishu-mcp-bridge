@@ -2,8 +2,9 @@
 import os
 from dataclasses import dataclass
 from dotenv import load_dotenv
+from .runtime_paths import ROOT
 
-load_dotenv()
+load_dotenv(ROOT / ".env")
 
 
 def _ids(name: str) -> frozenset[str]:

@@ -5,8 +5,8 @@ local command. No password, Feishu token, or OAuth access token is submitted
 to the public consent page. All OAuth PKCE and token-bound resource checks
 are delegated to the MCP Python SDK v2.
 
-Developer-only limitation: clients, access and refresh grants live in RAM.
-Restarting the server invalidates its existing ChatGPT OAuth connection.
+Client registrations and active grants are stored in encrypted SQLite;
+pending browser approvals and authorization codes remain short-lived in RAM.
 """
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ from mcp.server.auth.provider import (
     construct_redirect_uri,
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from .mcp_oauth_state import PersistentOAuthStore
 
 
 _STABLE_REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
@@ -40,7 +41,9 @@ _CALLBACK_REDIRECT = re.compile(
 _TICKET = re.compile(r"^[A-Za-z0-9_-]{20,120}$")
 _SCOPE = "feishu:read"
 _TOKEN_TTL = 3600
-_REFRESH_TTL = 7 * 24 * 3600
+# Each successful refresh rotates the token and extends the inactive window.
+# Local single-owner credentials are encrypted at rest in the OS-backed vault.
+_REFRESH_TTL = 30 * 24 * 3600
 _APPROVAL_TTL = 300
 
 
@@ -80,11 +83,33 @@ class LocalApprovalProvider(
             item.unlink(missing_ok=True)
         for item in self.directory.glob("*.approved"):
             item.unlink(missing_ok=True)
-        self.clients: dict[str, OAuthClientInformationFull] = {}
+        self.state_store = PersistentOAuthStore(public_mcp_url)
+        restored = self.state_store.load()
+        self.clients: dict[str, OAuthClientInformationFull] = {
+            k: OAuthClientInformationFull.model_validate(v)
+            for k, v in restored["clients"].items()
+        }
         self.pending: dict[str, PendingApproval] = {}
         self.codes: dict[str, AuthorizationCode] = {}
-        self.access: dict[str, AccessToken] = {}
-        self.refresh: dict[str, RefreshToken] = {}
+        now = int(time.time())
+        self.access: dict[str, AccessToken] = {
+            k: AccessToken.model_validate(v)
+            for k, v in restored["access"].items()
+            if v.get("expires_at") is None or v["expires_at"] > now
+        }
+        self.refresh: dict[str, RefreshToken] = {
+            k: RefreshToken.model_validate(v)
+            for k, v in restored["refresh"].items()
+            if v.get("expires_at") is None or v["expires_at"] > now
+        }
+        # Loading must NOT rewrite the database: a restart is read-only until
+        # an actual registration/token change. This also protects on-disk
+        # client records during startup diagnostics.
+
+    def _save_state(self) -> None:
+        self.state_store.save(
+            clients=self.clients, access=self.access, refresh=self.refresh
+        )
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
         return self.clients.get(client_id)
@@ -101,12 +126,18 @@ class LocalApprovalProvider(
         if not client_info.client_id or client_info.client_id in self.clients:
             raise RegistrationError(error="invalid_client_metadata")
         # DCR clients may omit the optional scope metadata. Restrict every
-        # registered client to the single read-only scope regardless.
+        # registered client to locally configured allowed scopes regardless.
         client_info.scope = " ".join(self.allowed_scopes)
         self.clients[client_info.client_id] = client_info
+        try:
+            self._save_state()
+        except Exception:
+            self.clients.pop(client_info.client_id, None)
+            raise
 
     def _cleanup(self) -> None:
         now = time.time()
+        changed = False
         for ticket, request in list(self.pending.items()):
             if request.expires_at <= now:
                 self.pending.pop(ticket, None)
@@ -118,9 +149,14 @@ class LocalApprovalProvider(
         for token, grant in list(self.access.items()):
             if grant.expires_at is not None and grant.expires_at <= int(now):
                 self.access.pop(token, None)
+                changed = True
         for token, grant in list(self.refresh.items()):
             if grant.expires_at is not None and grant.expires_at <= int(now):
                 self.refresh.pop(token, None)
+                changed = True
+
+        if changed:
+            self._save_state()
 
     async def authorize(
         self, client: OAuthClientInformationFull, params: AuthorizationParams
@@ -245,6 +281,12 @@ class LocalApprovalProvider(
             resource=resource,
             subject="local-owner",
         )
+        try:
+            self._save_state()
+        except Exception:
+            self.access.pop(access, None)
+            self.refresh.pop(refresh, None)
+            raise
         return OAuthToken(
             access_token=access,
             token_type="Bearer",
@@ -261,7 +303,12 @@ class LocalApprovalProvider(
             raise TokenError(error="invalid_grant")
         if existing.expires_at <= time.time():
             raise TokenError(error="invalid_grant")
-        return self._issue(existing.client_id, existing.scopes, existing.resource or "")
+        try:
+            return self._issue(existing.client_id, existing.scopes, existing.resource or "")
+        except Exception:
+            # A failed persistent write must not burn a one-use auth code.
+            self.codes[authorization_code.code] = existing
+            raise
 
     async def load_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: str
@@ -278,7 +325,7 @@ class LocalApprovalProvider(
         refresh_token: RefreshToken,
         scopes: list[str],
     ) -> OAuthToken:
-        item = self.refresh.pop(refresh_token.token, None)
+        item = self.refresh.get(refresh_token.token)
         if item is None or item.client_id != client.client_id:
             raise TokenError(error="invalid_grant")
         if item.expires_at is not None and item.expires_at <= int(time.time()):
@@ -290,7 +337,15 @@ class LocalApprovalProvider(
             or not set(scope).issubset(set(self.allowed_scopes))
         ):
             raise TokenError(error="invalid_scope")
-        return self._issue(item.client_id, list(scope), item.resource or "")
+        # A single durable snapshot transitions old -> new grants. Never
+        # persist consumption separately, which can strand a client if disk
+        # IO fails between two saves.
+        self.refresh.pop(refresh_token.token, None)
+        try:
+            return self._issue(item.client_id, list(scope), item.resource or "")
+        except Exception:
+            self.refresh[refresh_token.token] = item
+            raise
 
     async def load_access_token(self, token: str) -> AccessToken | None:
         self._cleanup()
@@ -302,3 +357,4 @@ class LocalApprovalProvider(
     async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
         self.access.pop(token.token, None)
         self.refresh.pop(token.token, None)
+        self._save_state()
