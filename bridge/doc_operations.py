@@ -498,6 +498,60 @@ class FeishuDocService:
         )
         return {"renamed": True, "node_token": node_token, "title": title}
 
+    def read_wiki_blocks(self, node_token: str, page_token: str = "") -> dict:
+        resolved = self.resolve_wiki_doc(node_token)
+        params = {"page_size": 100}
+        if page_token:
+            params["page_token"] = validate_id(page_token, "page token")
+        doc_id = resolved["document_id"]
+        data = self._get(f"/docx/v1/documents/{doc_id}/blocks", params)
+        return {
+            **resolved,
+            "items": data.get("items") or [],
+            "has_more": bool(data.get("has_more")),
+            "page_token": data.get("page_token", ""),
+        }
+
+    def read_wiki_text(self, node_token: str) -> dict:
+        resolved = self.resolve_wiki_doc(node_token)
+        doc_id = resolved["document_id"]
+        data = self._get(f"/docx/v1/documents/{doc_id}/raw_content")
+        content = data.get("content", "")
+        if not isinstance(content, str):
+            raise FeishuError("Wiki Docx returned no raw text.")
+        return {
+            **resolved,
+            "content": content[:MAX_RAW_READ],
+            "truncated": len(content) > MAX_RAW_READ,
+        }
+
+    def search_wiki(self, query: str, page_token: str = "") -> dict:
+        if not self.config.allowed_space_ids:
+            raise FeishuError("No Wiki spaces approved for search.")
+        if not isinstance(query, str) or not 2 <= len(query.strip()) <= 120:
+            raise FeishuError("Wiki search query must be 2-120 characters.")
+        params = {"page_size": 50}
+        if page_token:
+            params["page_token"] = validate_id(page_token, "page token")
+        data = self._write(
+            "POST", "/wiki/v1/nodes/search",
+            json_body={"query": query.strip()},
+            params=params,
+        )
+        return {
+            "items": [
+                {
+                    k: item.get(k) for k in (
+                        "node_id", "space_id", "obj_token", "obj_type", "title", "url"
+                    )
+                }
+                for item in data.get("res_units", data.get("items", []))
+                if item.get("space_id") in self.config.allowed_space_ids
+            ],
+            "has_more": bool(data.get("has_more")),
+            "page_token": data.get("page_token", ""),
+        }
+
 
 def make_service(config: Config) -> FeishuDocService:
     from .user_oauth import OAuthConfig
