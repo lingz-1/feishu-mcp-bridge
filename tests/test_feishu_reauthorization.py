@@ -160,12 +160,11 @@ def test_temporary_ngrok_and_pkce_login_run_inside_one_exe(prepared, monkeypatch
 def test_always_on_tunnel_is_reused_without_starting_extra_ngrok(tmp_path, prepared, monkeypatch):
     config = settings(tmp_path, always_on=True)
     monkeypatch.setattr(login, "load_deployment_config", lambda **kwargs: config)
-    from dataclasses import replace
     monkeypatch.setattr(
         login.OAuthConfig, "from_env",
         classmethod(lambda cls: OAuthConfig(
             "cli-test", "dummy-local-secret", config.callback_url,
-            ("wiki:wiki", "offline_access"),
+            ("docx:document", "wiki:wiki", "offline_access"),
         )),
     )
     monkeypatch.setattr(login, "_managed_callback_tunnel_ready", lambda: True)
