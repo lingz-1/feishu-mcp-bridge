@@ -195,3 +195,101 @@ def test_read_only_oauth_cannot_escalate_to_write_on_refresh(tmp_path):
             client, refresh, ["feishu:read", "feishu:write"]
         ))
     assert exc.value.error == "invalid_scope"
+
+
+def test_registered_client_and_grants_survive_process_restart(tmp_path):
+    provider, client = setup(tmp_path)
+    url = asyncio.run(provider.authorize(client, make_params()))
+    ticket = parse_qs(urlsplit(url).query)["ticket"][0]
+    (provider.directory / (ticket + ".approved")).write_text("approved\n")
+    redirect = provider.complete_approval(ticket)
+    code = parse_qs(urlsplit(redirect).query)["code"][0]
+    authorization = asyncio.run(provider.load_authorization_code(client, code))
+    first = asyncio.run(provider.exchange_authorization_code(client, authorization))
+
+    restarted = LocalApprovalProvider(
+        public_mcp_url=MCP_URL, directory=tmp_path / "approvals"
+    )
+    restored_client = asyncio.run(restarted.get_client(client.client_id))
+    assert restored_client is not None
+    assert restored_client.client_id == client.client_id
+    assert asyncio.run(restarted.load_access_token(first.access_token)) is not None
+    old_refresh = asyncio.run(
+        restarted.load_refresh_token(restored_client, first.refresh_token)
+    )
+    assert old_refresh is not None
+    rotated = asyncio.run(restarted.exchange_refresh_token(
+        restored_client, old_refresh, ["feishu:read"]
+    ))
+    again = LocalApprovalProvider(
+        public_mcp_url=MCP_URL, directory=tmp_path / "approvals"
+    )
+    assert asyncio.run(again.load_refresh_token(restored_client, first.refresh_token)) is None
+    assert asyncio.run(again.load_refresh_token(restored_client, rotated.refresh_token)) is not None
+    assert asyncio.run(again.load_access_token(rotated.access_token)) is not None
+
+
+def test_corrupt_snapshot_refuses_implicit_grant_reset(tmp_path):
+    from bridge.feishu import FeishuError
+    from bridge.mcp_oauth_state import PersistentOAuthStore
+    store = PersistentOAuthStore(MCP_URL)
+    from sqlite3 import connect
+    with connect(store.path) as db:
+        db.execute(
+            "INSERT INTO oauth_state(id, payload) VALUES(1, ?) "
+            "ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+            (b"not-valid-ciphertext",)
+        )
+    with pytest.raises(FeishuError, match="cannot be decrypted"):
+        LocalApprovalProvider(
+            public_mcp_url=MCP_URL, directory=tmp_path / "new"
+        )
+
+
+def test_restart_does_not_rewrite_persisted_client_state(tmp_path, monkeypatch):
+    provider, client = setup(tmp_path)
+    before = provider.state_store.path.read_bytes()
+    restarted = LocalApprovalProvider(
+        public_mcp_url=MCP_URL, directory=tmp_path / "approvals"
+    )
+    assert asyncio.run(restarted.get_client(client.client_id)) is not None
+    assert provider.state_store.path.read_bytes() == before
+
+
+def test_failed_registration_save_does_not_leave_phantom_client(tmp_path, monkeypatch):
+    provider, _ = setup(tmp_path)
+    new_client = make_client()
+    new_client.client_id = "second-chatgpt-client"
+    def failure(**kwargs):
+        raise RuntimeError("simulated persistence unavailable")
+    monkeypatch.setattr(provider.state_store, "save", failure)
+    with pytest.raises(RuntimeError, match="persistence unavailable"):
+        asyncio.run(provider.register_client(new_client))
+    assert asyncio.run(provider.get_client("second-chatgpt-client")) is None
+
+
+def test_refresh_persistence_failure_retains_original_grant(tmp_path, monkeypatch):
+    provider, client = setup(tmp_path)
+    first = provider._issue(client.client_id, ["feishu:read"], MCP_URL)
+    old = asyncio.run(provider.load_refresh_token(client, first.refresh_token))
+    def failure(**kwargs):
+        raise RuntimeError("simulated disk error")
+    monkeypatch.setattr(provider.state_store, "save", failure)
+    with pytest.raises(RuntimeError, match="disk error"):
+        asyncio.run(provider.exchange_refresh_token(client, old, ["feishu:read"]))
+    assert asyncio.run(provider.load_refresh_token(client, first.refresh_token)) is not None
+    # Nothing changed in the durable state; a restart can still refresh.
+    restarted = LocalApprovalProvider(
+        public_mcp_url=MCP_URL, directory=tmp_path / "approvals"
+    )
+    recovered = asyncio.run(restarted.load_refresh_token(client, first.refresh_token))
+    assert recovered is not None
+
+
+def test_old_client_does_not_reappear_without_legacy_state(tmp_path):
+    provider, _ = setup(tmp_path)
+    assert asyncio.run(provider.get_client("old-memory-only-client")) is None
+    restarted = LocalApprovalProvider(
+        public_mcp_url=MCP_URL, directory=tmp_path / "approvals"
+    )
+    assert asyncio.run(restarted.get_client("old-memory-only-client")) is None
