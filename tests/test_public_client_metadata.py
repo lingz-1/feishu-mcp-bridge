@@ -13,7 +13,27 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from bridge.public_client_metadata import install_public_client_metadata
-from tests.test_local_oauth_provider import MCP_URL, make_client, setup
+from mcp.shared.auth import OAuthClientInformationFull
+from bridge.local_oauth_provider import LocalApprovalProvider
+
+MCP_URL = "https://bridge.example.com/mcp"
+
+
+def make_client():
+    return OAuthClientInformationFull(
+        client_id="chatgpt-public-client",
+        redirect_uris=[AnyUrl("https://chatgpt.com/connector_platform_oauth_redirect")],
+        scope="feishu:read",
+        grant_types=["authorization_code", "refresh_token"],
+        response_types=["code"],
+        token_endpoint_auth_method="none",
+    )
+
+
+def setup(tmp_path):
+    provider = LocalApprovalProvider(public_mcp_url=MCP_URL, directory=tmp_path / "approvals")
+    asyncio.run(provider.register_client(make_client()))
+    return provider, make_client()
 
 
 def test_discovery_advertises_public_pkce_none_preserving_sdk_fields():
