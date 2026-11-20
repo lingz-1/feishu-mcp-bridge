@@ -26,6 +26,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, PlainTextRespons
 
 from bridge.config import load_config
 from bridge.local_oauth_provider import LocalApprovalProvider
+from bridge.public_client_metadata import install_public_client_metadata
 from bridge.mcp_workspace_tools import install_workspace_tools
 from bridge.doc_operations import make_service
 
@@ -58,6 +59,11 @@ def build_app():
     temporary.write_text(json.dumps(status), encoding="utf-8")
     os.replace(temporary, status_path)
 
+    registration_options = ClientRegistrationOptions(
+        enabled=True,
+        valid_scopes=list(provider.allowed_scopes),
+        default_scopes=list(provider.allowed_scopes),
+    )
     mcp = MCPServer(
         "Feishu Knowledge Bridge - Single User OAuth Wiki Workspace",
         auth=AuthSettings(
@@ -65,11 +71,7 @@ def build_app():
             resource_server_url=AnyHttpUrl(provider.public_mcp_url),
             required_scopes=["feishu:read"],
             validate_token_resource=True,
-            client_registration_options=ClientRegistrationOptions(
-                enabled=True,
-                valid_scopes=list(provider.allowed_scopes),
-                default_scopes=list(provider.allowed_scopes),
-            ),
+            client_registration_options=registration_options,
         ),
         auth_server_provider=provider,
     )
@@ -121,11 +123,16 @@ def build_app():
     )
     # SDK builds PRM, OAuth AS metadata, /register, /authorize, /token
     # and a bearer-protected /mcp on the same Starlette app.
-    return mcp.streamable_http_app(
+    app = mcp.streamable_http_app(
         transport_security=security,
         stateless_http=True,
         json_response=True,
     )
+    install_public_client_metadata(
+        app, issuer_url=provider.base_url + "/",
+        registration_options=registration_options,
+    )
+    return app
 
 
 def main():
