@@ -23,6 +23,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, PlainTextResponse
 
 from bridge.config import load_config
+from bridge.runtime_paths import ROOT
 from bridge.local_oauth_provider import LocalApprovalProvider
 from bridge.mcp_workspace_tools import install_workspace_tools
 from bridge.doc_operations import make_service
@@ -35,7 +36,7 @@ def build_app():
     if config.host != "127.0.0.1":
         raise ValueError("MCP_HOST must be 127.0.0.1, not a public bind address.")
     public_url = os.getenv("MCP_PUBLIC_URL", "").strip()
-    directory = Path(__file__).resolve().parent.parent / ".secrets" / "mcp_pending"
+    directory = ROOT / ".secrets" / "mcp_pending"
     allow_write = os.getenv("FEISHU_MCP_WRITE_ENABLED", "false").lower() == "true"
     provider = LocalApprovalProvider(
         public_mcp_url=public_url, directory=directory, allow_write=allow_write
