@@ -9,13 +9,15 @@ import sys
 from pathlib import Path
 
 from bridge.deployment_config import ROOT, load_deployment_config
+from bridge.runtime_paths import is_frozen
 from scripts.install_service_controls import (
     _windows_shell, _write_shortcut, ensure_app_icon, install_shortcuts,
 )
 
 STARTUP_NAME = "Feishu MCP Service.lnk"
 LEGACY_STARTUP_NAME = "Feishu-MCP-Bridge.cmd"
-SIGNATURE = "-m scripts.autostart_services"
+SIGNATURE = "--bridge-mode supervisor" if is_frozen() else "-m scripts.autostart_services"
+LEGACY_SIGNATURE = "-m scripts.autostart_services"
 
 
 def startup_path() -> Path:
@@ -34,7 +36,10 @@ def _owns_shortcut(path: Path) -> bool:
         return (
             old.Arguments.strip() == SIGNATURE
             and Path(old.WorkingDirectory).resolve() == ROOT.resolve()
-            and Path(old.TargetPath).name.lower() == "pythonw.exe"
+            and Path(old.TargetPath).resolve() == (
+                Path(sys.executable).resolve() if is_frozen()
+                else Path(sys.executable).with_name("pythonw.exe").resolve()
+            )
         )
     except (OSError, ValueError):
         return False
@@ -43,7 +48,7 @@ def _owns_shortcut(path: Path) -> bool:
 def _owns_legacy_cmd(path: Path) -> bool:
     try:
         content = path.read_text(encoding="utf-8")
-        return SIGNATURE in content and f'cd /d "{ROOT}"' in content
+        return LEGACY_SIGNATURE in content and f'cd /d "{ROOT}"' in content
     except (OSError, UnicodeError):
         return False
 
@@ -54,16 +59,17 @@ def startup_enabled() -> bool:
 
 def install_startup_only() -> Path:
     load_deployment_config()
-    pythonw = Path(sys.executable).with_name("pythonw.exe")
-    if not pythonw.is_file():
-        raise RuntimeError("pythonw.exe missing in current Python environment.")
+    launcher = (Path(sys.executable) if is_frozen()
+                else Path(sys.executable).with_name("pythonw.exe"))
+    if not launcher.is_file():
+        raise RuntimeError("Feishu MCP executable or pythonw.exe is missing.")
     legacy = legacy_startup_path()
     if legacy.is_file() and not _owns_legacy_cmd(legacy):
         raise FileExistsError("Existing legacy startup entry is not owned by this project.")
     target = startup_path()
     _write_shortcut(
         shell=_windows_shell(), target=target,
-        pythonw=pythonw, icon=ensure_app_icon(),
+        pythonw=launcher, icon=ensure_app_icon(),
         arguments=SIGNATURE,
     )
     # Remove only the old project's self-identified batch startup entry,
