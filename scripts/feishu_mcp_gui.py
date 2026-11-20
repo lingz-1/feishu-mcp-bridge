@@ -22,6 +22,7 @@ from scripts.install_service_controls import ensure_app_icon
 from scripts.gui_oauth_approval import get_pending_login, approve_pending_login
 from scripts.app_setup import read_values, config_issues, open_config_wizard
 from scripts.oauth_recovery import preview_old_oauth, restore_old_oauth
+from scripts.feishu_user_recovery import preview_old_feishu_user, restore_old_feishu_user
 from scripts.gui_scrolling import ScrollablePane, window_height_for_content
 
 STATE_FILE = ROOT / ".secrets" / "service_status.json"
@@ -378,9 +379,9 @@ def main() -> None:
     def recover_old_oauth():
         # Safe, opt-in migration after the new EXE was already configured:
         # neither .env nor any existing active OAuth grants can be overwritten.
-        selected = filedialog.askopenfilename(
-            parent=window, title="选择旧版项目的 .env（恢复 ChatGPT OAuth）",
-            filetypes=[("环境配置", ".env"), ("所有文件", "*.*")]
+        selected = filedialog.askdirectory(
+            parent=window, title="选择旧版 Python 项目文件夹（包含 .env 和 .secrets）",
+            mustexist=True,
         )
         if not selected:
             return
@@ -419,6 +420,45 @@ def main() -> None:
         except Exception as exc:
             messagebox.showerror("恢复 OAuth 失败", str(exc), parent=window)
 
+    def recover_feishu_user():
+        selected = filedialog.askdirectory(
+            parent=window, title="选择旧版 Python 项目文件夹（包含 .env 和 .secrets）",
+            mustexist=True,
+        )
+        if not selected:
+            return
+        try:
+            preview = preview_old_feishu_user(Path(selected))
+            if preview.target_exists:
+                messagebox.showwarning(
+                    "现有授权不会被覆盖",
+                    "新版已存在飞书用户授权文件。为防止损坏有效授权，"
+                    "请先检查现有授权，恢复操作已取消。",
+                    parent=window,
+                )
+                return
+            if not messagebox.askyesno(
+                "恢复旧版飞书用户授权",
+                "旧项目的加密用户授权文件可以由当前 Windows 用户解密。\\n"
+                + ("存在刷新授权记录。" if preview.has_refresh else "未发现刷新授权记录，之后可能需要登录。")
+                + "\\n\\n只迁移飞书用户加密授权，不更改 .env、ChatGPT OAuth 或 ngrok。"
+                  "\\n新旧后台服务必须已经停止；已有文件绝不覆盖。\\n\\n"
+                  "确定恢复吗？",
+                parent=window,
+            ):
+                return
+            restore_old_feishu_user(Path(selected))
+            message_var.set("飞书用户 OAuth 已恢复；请启动 MCP 并测试 wiki_status 与页面读取。")
+            refresh()
+            messagebox.showinfo(
+                "飞书授权恢复成功",
+                "已恢复加密用户授权。原文件及现有 .env 未更改。"
+                "\\n请点击「启动」，再测试知识库页面读取。",
+                parent=window,
+            )
+        except Exception as exc:
+            messagebox.showerror("恢复飞书 OAuth 失败", str(exc), parent=window)
+
     row_tools = tk.Frame(card, bg=surface)
     row_tools.pack(fill="x", pady=(0, 8))
     tools = [
@@ -430,6 +470,7 @@ def main() -> None:
         ("安装应用快捷方式", create_desktop),
         ("配置 .env", lambda: open_config_wizard(window, on_saved=refresh)),
         ("恢复旧版 ChatGPT OAuth", recover_old_oauth),
+        ("恢复旧版飞书用户授权", recover_feishu_user),
     ]
     for i, (title, callback) in enumerate(tools):
         column = i % 3
