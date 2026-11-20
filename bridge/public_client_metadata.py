@@ -8,7 +8,7 @@ bearer-validation handlers unchanged.
 from __future__ import annotations
 
 from mcp.server.auth.routes import build_metadata
-from mcp.server.auth.settings import ClientRegistrationOptions
+from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from pydantic import AnyHttpUrl
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -24,7 +24,9 @@ def install_public_client_metadata(app, *, issuer_url: str,
     # original endpoint, rather than maintaining an independent OAuth schema.
     metadata = build_metadata(
         issuer_url=AnyHttpUrl(issuer_url),
+        service_documentation_url=None,
         client_registration_options=registration_options,
+        revocation_options=RevocationOptions(),
     )
     metadata.token_endpoint_auth_methods_supported = ["none"]
     if metadata.revocation_endpoint is not None:
