@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 from bridge.deployment_config import (
@@ -26,16 +27,29 @@ def _status(*, state: str, reason: str = "", port: int | None = None) -> None:
     """Write non-sensitive machine-readable diagnostics atomically."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     record = {"state": state, "reason": reason, "port": port, "at": time.time()}
-    temporary = STATUS_FILE.with_suffix(".tmp")
-    temporary.write_text(json.dumps(record), encoding="utf-8")
-    os.replace(temporary, STATUS_FILE)
+    temporary = STATUS_FILE.with_name(f"service_status.{os.getpid()}.tmp")
+    try:
+        temporary.write_text(json.dumps(record), encoding="utf-8")
+        os.replace(temporary, STATUS_FILE)
+    except OSError:
+        # Windows may temporarily deny os.replace if a monitor or antivirus
+        # has the status file open. Diagnostics must not kill the service.
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _rotate(log_path: Path, max_size: int = 2_000_000) -> None:
-    if log_path.exists() and log_path.stat().st_size >= max_size:
-        rotated = log_path.with_suffix(".old.log")
-        rotated.unlink(missing_ok=True)
-        log_path.replace(rotated)
+    try:
+        if log_path.exists() and log_path.stat().st_size >= max_size:
+            rotated = log_path.with_suffix(".old.log")
+            rotated.unlink(missing_ok=True)
+            log_path.replace(rotated)
+    except PermissionError:
+        # Windows denies rename/delete if the file is open in a viewer or
+        # still owned by an older process. Keep writing the existing log.
+        pass
 
 
 def supervise():
@@ -131,4 +145,7 @@ if __name__ == "__main__":
         _status(state="supervisor_failed", reason=type(exc).__name__)
         with open(LOG_DIR / "supervisor.log", "a", encoding="utf-8") as log:
             log.write(f"Supervisor failure: {type(exc).__name__}: {exc}\n")
+            # Full local traceback identifies the precise failing file/line.
+            # No environment variables, vault values or tokens are dumped.
+            log.write(traceback.format_exc())
         raise
