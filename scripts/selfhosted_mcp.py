@@ -23,8 +23,8 @@ from starlette.responses import HTMLResponse, RedirectResponse, PlainTextRespons
 
 from bridge.config import load_config
 from bridge.local_oauth_provider import LocalApprovalProvider
-from bridge.registered_tools import install_read_tools
-from bridge.user_reader import make_reader
+from bridge.mcp_tools_full import install_document_tools
+from bridge.doc_operations import make_service
 
 
 def build_app():
@@ -52,7 +52,7 @@ def build_app():
         ),
         auth_server_provider=provider,
     )
-    install_read_tools(mcp, make_reader(config), require_http_auth=True)
+    install_document_tools(mcp, make_service(config), require_http_auth=True)
 
     @mcp.custom_route("/oauth/pending", methods=["GET"])
     async def pending(request: Request):
