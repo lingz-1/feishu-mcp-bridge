@@ -168,7 +168,7 @@ def test_delete_disjoint_blocks_does_not_write():
 
 def test_create_wiki_doc_only_allowed_space_and_returns_doc_id():
     def created(req):
-        assert json.loads(req.content) == {"obj_type": "docx", "title": "Interview Q&A"}
+        assert json.loads(req.content) == {"obj_type": "docx", "node_type": "origin", "title": "Interview Q&A"}
         return {"node": {
             "space_id": "space-1", "node_token": "wiki-new",
             "obj_token": "doc-new", "title": "Interview Q&A",
