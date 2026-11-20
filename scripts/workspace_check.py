@@ -93,7 +93,15 @@ def main() -> int:
     except (FeishuError, ValueError) as exc:
         print(f"FAIL during {stage}: {exc}")
         message = str(exc)
-        if "131006" in message:
+        if "99991679" in message:
+            print("HINT: USER authorization is missing a required Wiki API scope.")
+            print("For Wiki directory listing: wiki:wiki:readonly OR wiki:wiki.")
+            print("wiki:node:read alone does not authorize this endpoint.")
+            print("Run python -m scripts.full_preflight to inspect saved token scopes.")
+            print("After USER scope is enabled/published and added to")
+            print("FEISHU_USER_SCOPES, re-run oauth_login once to authorize it.")
+            print("No document IDs, Wiki links, or new Feishu app are needed.")
+        elif "131006" in message:
             print("HINT: Feishu denied Wiki access. Check the signed-in user's")
             print("knowledge-space membership and parent node reading rights.")
         elif "131005" in message:
