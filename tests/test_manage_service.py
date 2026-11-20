@@ -90,12 +90,29 @@ def test_supervisor_rejects_stale_or_wrong_nonce(tmp_path, monkeypatch):
     assert not path.exists()
 
 
-def test_clickable_launchers_contain_only_project_commands(tmp_path):
+def test_desktop_installer_creates_only_one_gui_entry(tmp_path):
     python = tmp_path / "python.exe"
     python.write_bytes(b"")
     output = tmp_path / "desktop"
     links = install_shortcuts(python=python, destination=output)
-    assert len(links) == 4
-    restart = (output / "Restart-Feishu-MCP.cmd").read_text()
-    assert "scripts.manage_service restart" in restart
-    assert "taskkill" not in restart.lower()
+    assert len(links) == 1
+    assert links[0].name == "Feishu-MCP-管理界面.cmd"
+    launcher = links[0].read_text(encoding="utf-8")
+    assert "scripts.feishu_mcp_gui" in launcher
+    assert "pythonw.exe" in launcher
+    assert "taskkill" not in launcher.lower()
+    assert list(output.glob("*.cmd")) == links
+
+
+def test_desktop_installer_only_removes_recognized_legacy_shortcuts(tmp_path):
+    python = tmp_path / "python.exe"
+    python.write_bytes(b"")
+    desktop = tmp_path / "desktop"
+    desktop.mkdir()
+    known = desktop / "Start-Feishu-MCP.cmd"
+    known.write_text('"C:\\Python\\python.exe" -m scripts.manage_service start\\n', encoding="utf-8")
+    foreign = desktop / "Stop-Feishu-MCP.cmd"
+    foreign.write_text("This is a personal file, do not remove", encoding="utf-8")
+    install_shortcuts(python=python, destination=desktop)
+    assert not known.exists()
+    assert foreign.exists()
