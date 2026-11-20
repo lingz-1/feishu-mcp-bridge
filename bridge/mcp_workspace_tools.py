@@ -74,8 +74,18 @@ def install_workspace_tools(mcp, service: FeishuDocService, *, require_http_auth
 
         If the title occurs more than once, use full Wiki path from wiki_find_pages.
         Optionally use space when there are several authorized knowledge spaces.
+        The full text is returned in body_text (not the MCP-reserved content key).
         """
-        return safe(lambda: workspace.read(page, space=space))
+        # Do not expose a top-level "content" key in a tool result.
+        # Some MCP client adapters treat it as their own CallToolResult
+        # content envelope and silently drop the rest of a successful read.
+        # Keep WikiWorkspace.read's internal API unchanged.
+        def read_for_mcp():
+            result = workspace.read(page, space=space)
+            result["body_text"] = result.pop("content")
+            return result
+
+        return safe(read_for_mcp)
 
     @mcp.tool()
     def wiki_read_page_blocks(page: str, space: str = "", page_token: str = "") -> dict:
