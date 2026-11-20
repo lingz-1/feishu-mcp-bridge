@@ -342,12 +342,19 @@ class UserTokenManager:
             now = self._clock()
             if record.expires_at > now + 120:
                 return record.access_token
-            if not record.refresh_token or (
+            if not record.refresh_token:
+                raise FeishuError(
+                    "Feishu user access token expired; no refresh_token was granted. "
+                    "Enable and publish the USER scope offline_access, add it to "
+                    "FEISHU_USER_SCOPES, then reauthorize once."
+                )
+            if (
                 record.refresh_expires_at is not None
                 and record.refresh_expires_at <= now + 120
             ):
                 raise FeishuError(
-                    "Feishu user token expired and cannot be refreshed. Reauthorize."
+                    "Feishu refresh_token has also expired. Reauthorize once "
+                    "to restore a renewable user session."
                 )
             payload = self._token_request({
                 "grant_type": "refresh_token",
