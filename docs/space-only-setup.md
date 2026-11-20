@@ -158,6 +158,6 @@ python -m scripts.selfhosted_mcp
 
 若采用开发阶段的自建 OAuth，启动前要在 `.env` 设置一次 `MCP_PUBLIC_URL=https://你的固定HTTPS地址/mcp`，并使用 TLS 隧道把它转发到本机 8000。启动时 `FEISHU_MCP_WRITE_ENABLED=true` 才会把 `feishu:write` 纳入**首次** ChatGPT MCP OAuth 同意范围；已存在的只读 MCP 会话不能升级权限，需重新连接一次。首次连接仍由本机 `python -m scripts.approve_mcp_login` 批准，**之后日常写入不再需要 CMD 批准**。
 
-本仓库自建 OAuth 服务器目前是**开发验证用、单用户、授权状态存内存的实现**：重启后连接可能需要重新授权；正式公网长期运行前还需要做持久授权、审计与端到端安全验证。不能仅凭本机 Feishu API 联调成功就宣布 ChatGPT 远程 MCP 已经联通。
+本仓库自建 OAuth 服务器目前仍是**开发验证用、单用户实现**：ChatGPT 客户端注册和未过期授权已使用 OS 凭据库密钥加密持久化，正常重启应恢复连接。仍需在真实 ChatGPT 客户端验证重启后无须再次批准；正式公网长期运行还需审计和端到端安全验证。不能仅凭本机 Feishu API 联调成功就宣布 ChatGPT 远程 MCP 已经联通。
 
 最终使用目标：一次配置知识空间 + 一次账户连接，此后直接在 ChatGPT 中使用标题/路径管理其中的文档。
