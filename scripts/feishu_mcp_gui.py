@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import queue
 import time
 import urllib.error
 import urllib.request
@@ -17,6 +18,7 @@ from pathlib import Path
 from bridge.deployment_config import ROOT, is_port_in_use, load_deployment_config
 from bridge.mcp_oauth_state import PersistentOAuthStore
 from scripts import install_autostart, install_service_controls, manage_service
+from scripts.gui_oauth_approval import get_pending_login, approve_pending_login
 
 STATE_FILE = ROOT / ".secrets" / "service_status.json"
 LOG_FOLDER = ROOT / ".secrets" / "logs"
@@ -110,160 +112,270 @@ def perform_action(action: str) -> str:
     return "已发送重启请求；已有 OAuth 授权不会被清除。"
 
 
+def enable_windows_dpi_awareness() -> None:
+    """Avoid Windows bitmap scaling of the Tk window on HiDPI displays."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        if ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return
+    except (AttributeError, OSError, ValueError):
+        pass
+    try:
+        if ctypes.windll.shcore.SetProcessDpiAwareness(1) == 0:
+            return
+    except (AttributeError, OSError, ValueError):
+        pass
+    try:
+        ctypes.windll.user32.SetProcessDPIAware()
+    except (AttributeError, OSError, ValueError):
+        pass
+
+
 def main() -> None:
     if os.name != "nt":
         raise SystemExit("Feishu MCP GUI requires Windows.")
+    enable_windows_dpi_awareness()
     import tkinter as tk
-    from tkinter import messagebox, ttk
+    from tkinter import messagebox
 
     window = tk.Tk()
     window.title("飞书 MCP")
-    window.geometry("560x420")
-    window.minsize(530, 390)
-    window.configure(bg="#f7f9fc")
+    window.geometry("700x570")
+    window.minsize(660, 530)
+    window.configure(bg="#f3f6fa")
 
-    style = ttk.Style(window)
-    style.theme_use("clam")
-    style.configure("Accent.TButton", font=("Microsoft YaHei UI", 10), padding=(14, 10))
-    style.configure("TButton", font=("Microsoft YaHei UI", 10), padding=(12, 9))
-    style.configure("TCheckbutton", background="#ffffff", font=("Microsoft YaHei UI", 10))
-    style.configure("TFrame", background="#ffffff")
+    FONT = "Microsoft YaHei UI"
+    surface = "#ffffff"
+    ink = "#172438"
+    muted = "#475569"
 
-    card = tk.Frame(window, bg="#ffffff", padx=22, pady=20, highlightbackground="#dbe3eb",
-                    highlightthickness=1)
-    card.pack(fill="both", expand=True, padx=20, pady=20)
+    card = tk.Frame(window, bg=surface, padx=24, pady=20,
+                    highlightbackground="#d9e2eb", highlightthickness=1)
+    card.pack(fill="both", expand=True, padx=18, pady=18)
 
-    tk.Label(card, text="飞书 MCP 管理", bg="#ffffff", fg="#18283b",
-             font=("Microsoft YaHei UI", 17, "bold")).pack(anchor="w")
-    tk.Label(card, text="现有 OAuth 和飞书配置保持不变", bg="#ffffff", fg="#64748b",
-             font=("Microsoft YaHei UI", 9)).pack(anchor="w", pady=(3, 18))
+    def label(text=None, *, variable=None, size=10, bold=False, fg=ink, pady=0):
+        options = {"textvariable": variable} if variable is not None else {"text": text}
+        item = tk.Label(card, bg=surface, fg=fg, anchor="w", justify="left",
+                        wraplength=620, font=(FONT, size, "bold" if bold else "normal"),
+                        **options)
+        item.pack(anchor="w", fill="x", pady=pady)
+        return item
 
-    status_text = tk.StringVar(value="正在检查…")
-    auth_text = tk.StringVar(value="正在读取授权状态…")
-    message_text = tk.StringVar(value="")
-    auto_var = tk.BooleanVar(value=False)
+    label("飞书 MCP 管理", size=19, bold=True)
+    label("不修改现有飞书与 OAuth 授权配置", size=10, fg=muted, pady=(3, 18))
+
+    status_var = tk.StringVar(value="检查中…")
+    auth_var = tk.StringVar(value="读取中…")
+    pending_var = tk.StringVar(value="待确认授权：检查中…")
+    message_var = tk.StringVar(value="")
+    autostart_var = tk.BooleanVar(value=False)
     busy = {"value": False}
-
-    tk.Label(card, text="后台服务", bg="#ffffff", fg="#475569",
-             font=("Microsoft YaHei UI", 10, "bold")).pack(anchor="w")
-    tk.Label(card, textvariable=status_text, bg="#ffffff", fg="#0f766e",
-             justify="left", anchor="w", wraplength=490,
-             font=("Microsoft YaHei UI", 10)).pack(anchor="w", fill="x", pady=(5, 12))
-    tk.Label(card, text="授权状态", bg="#ffffff", fg="#475569",
-             font=("Microsoft YaHei UI", 10, "bold")).pack(anchor="w")
-    tk.Label(card, textvariable=auth_text, bg="#ffffff", fg="#334155",
-             justify="left", anchor="w", wraplength=490,
-             font=("Microsoft YaHei UI", 9)).pack(anchor="w", fill="x", pady=(5, 15))
-
-    buttons = tk.Frame(card, bg="#ffffff")
-    buttons.pack(fill="x", pady=(3, 12))
+    results = queue.Queue()
     action_buttons = []
+
+    label("后台服务", bold=True, fg=muted)
+    label(variable=status_var, fg="#006b59", pady=(4, 11))
+    label("OAuth 授权", bold=True, fg=muted)
+    label(variable=auth_var, fg=muted, pady=(4, 8))
+    label(variable=pending_var, fg=muted, pady=(1, 12))
+
+    def make_button(parent, title, command, primary=False):
+        # Explicit foreground/background avoids blank text under Windows
+        # themes and high-contrast / dark-mode ttk theme combinations.
+        color = "#1455a4" if primary else "#e8eef6"
+        foreground = "#ffffff" if primary else "#192c43"
+        button = tk.Button(
+            parent, text=title, command=command,
+            font=(FONT, 10, "bold" if primary else "normal"),
+            fg=foreground, bg=color,
+            activeforeground=foreground,
+            activebackground="#0d4389" if primary else "#d9e5f2",
+            disabledforeground="#6b7786", relief="flat",
+            bd=0, cursor="hand2", padx=13, pady=10,
+            highlightthickness=0, takefocus=True,
+        )
+        return button
 
     def apply_status():
         try:
             info = read_status()
-            translations = {
+            names = {
                 "running": "运行中", "starting": "启动中", "stopping": "停止中",
                 "stopped": "未启动", "port_conflict": "端口冲突",
                 "process_start_failed": "启动失败", "supervisor_failed": "后台故障",
-                "error": "运行异常",
+                "error": "异常",
             }
-            status_text.set(translations.get(info["state"], "检查中") + " · " + info["detail"])
+            status_var.set(names.get(info["state"], "未知") + " · " + info["detail"])
         except Exception as exc:
-            status_text.set(f"状态检查失败：{type(exc).__name__}")
+            status_var.set("状态检查失败：" + type(exc).__name__)
 
     def refresh():
         apply_status()
         try:
-            auth_text.set(read_authorization())
+            auth_var.set(read_authorization())
         except Exception as exc:
-            auth_text.set(f"授权状态读取失败：{type(exc).__name__}")
+            auth_var.set("授权状态读取失败：" + type(exc).__name__)
         try:
-            auto_var.set(install_autostart.startup_enabled())
+            request = get_pending_login()
+            pending_var.set(
+                "待确认授权：1 个新连接，请点击「确认新连接授权」。"
+                if request else "待确认授权：暂无新连接（已连接时无需再次批准）。"
+            )
+        except Exception as exc:
+            pending_var.set("待确认授权：检查失败，" + str(exc))
+        try:
+            autostart_var.set(install_autostart.startup_enabled())
         except OSError:
             pass
 
-    def run_async(task, on_success):
+    def start_async(task, on_success):
         if busy["value"]:
             return
         busy["value"] = True
-        for button in action_buttons:
-            button.configure(state="disabled")
+        for b in action_buttons:
+            b.configure(state="disabled")
+
         def worker():
             try:
-                result, failure = task(), None
+                results.put((on_success, task(), None))
             except Exception as exc:
-                result, failure = None, f"{type(exc).__name__}: {exc}"
-            def finish():
+                results.put((on_success, None, f"{type(exc).__name__}: {exc}"))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def pump_results():
+        try:
+            while True:
+                on_success, result, error = results.get_nowait()
                 busy["value"] = False
-                for button in action_buttons:
-                    button.configure(state="normal")
-                if failure:
-                    message_text.set("操作未完成：" + failure)
-                    messagebox.showerror("飞书 MCP", failure)
+                for b in action_buttons:
+                    b.configure(state="normal")
+                if error:
+                    message_var.set("操作失败：" + error)
+                    messagebox.showerror("飞书 MCP", error)
                 else:
                     on_success(result)
                 refresh()
-            window.after(0, finish)
-        threading.Thread(target=worker, daemon=True).start()
+        except queue.Empty:
+            pass
+        if window.winfo_exists():
+            window.after(150, pump_results)
 
-    for label, action in [("启动", "start"), ("停止", "stop"), ("重启", "restart")]:
-        button = ttk.Button(buttons, text=label, style="Accent.TButton",
-                            command=lambda a=action: run_async(
-                                lambda: perform_action(a), lambda result: message_text.set(result)))
-        button.pack(side="left", padx=(0, 12))
-        action_buttons.append(button)
+    row_main = tk.Frame(card, bg=surface)
+    row_main.pack(fill="x", pady=(0, 13))
+    for i, (title, action) in enumerate(
+        (("启动", "start"), ("停止", "stop"), ("重启", "restart"))
+    ):
+        row_main.grid_columnconfigure(i, weight=1)
+        b = make_button(
+            row_main, title,
+            lambda a=action: start_async(
+                lambda: perform_action(a), lambda result: message_var.set(result)
+            ),
+            primary=(action == "start"),
+        )
+        b.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 6, 0))
+        action_buttons.append(b)
 
-    def on_auto_toggle():
-        desired = bool(auto_var.get())
+    def toggle_autostart():
+        desired = bool(autostart_var.get())
         try:
             if desired:
                 install_autostart.install_startup_only()
             else:
                 install_autostart.uninstall()
-            message_text.set("已开启登录后自启动。" if desired else "已关闭登录后自启动。")
+            message_var.set("已开启登录自启动。" if desired else "已关闭登录自启动。")
         except Exception as exc:
-            auto_var.set(not desired)
+            autostart_var.set(not desired)
             messagebox.showerror("自启动设置失败", str(exc))
 
-    checkbox = ttk.Checkbutton(card, text="登录 Windows 后自动启动",
-                               variable=auto_var, command=on_auto_toggle)
-    checkbox.pack(anchor="w", pady=(0, 12))
+    tk.Checkbutton(
+        card, text="登录 Windows 后自动启动",
+        variable=autostart_var, command=toggle_autostart,
+        bg=surface, fg=ink, activeforeground=ink,
+        activebackground=surface, selectcolor=surface,
+        font=(FONT, 10), anchor="w", highlightthickness=0,
+    ).pack(anchor="w", pady=(0, 13))
 
-    utility = tk.Frame(card, bg="#ffffff")
-    utility.pack(fill="x", pady=(0, 8))
-    btn_check = ttk.Button(utility, text="检查公网连接",
-                           command=lambda: run_async(check_public_connection,
-                                                     lambda result: message_text.set(result)))
-    btn_check.pack(side="left", padx=(0, 8))
-    action_buttons.append(btn_check)
-    ttk.Button(utility, text="刷新状态", command=refresh).pack(side="left", padx=(0, 8))
+    def confirm_login():
+        try:
+            request = get_pending_login()
+            if request is None:
+                messagebox.showinfo(
+                    "没有待确认授权",
+                    "当前没有新的 ChatGPT 连接请求。正常使用已有连接不需要再授权。"
+                )
+                return
+            scope_text = "、".join(request.scopes)
+            warning = "此连接包含知识库写入权限。" if "feishu:write" in request.scopes else "此连接只申请读取权限。"
+            details = (
+                "只有在你本人刚刚发起 ChatGPT MCP 连接时才确认。\n\n"
+                f"客户端：{request.client_id}\n"
+                f"回调地址：{request.redirect_uri}\n"
+                f"MCP 地址：{request.resource}\n"
+                f"权限：{scope_text}\n"
+                f"剩余时间：{max(0, int(request.expires_at - time.time()))} 秒\n\n"
+                f"{warning}\n\n是否允许本次连接？"
+            )
+            if not messagebox.askyesno("确认 ChatGPT MCP 授权", details, icon="warning"):
+                message_var.set("未批准新连接。")
+                return
+            approve_pending_login(request)
+            message_var.set("已在本机明确批准本次连接，请返回 ChatGPT 完成登录。")
+            refresh()
+        except Exception as exc:
+            messagebox.showerror("无法确认授权", str(exc))
 
     def open_logs():
         LOG_FOLDER.mkdir(parents=True, exist_ok=True)
         os.startfile(LOG_FOLDER)
 
-    ttk.Button(utility, text="打开日志", command=open_logs).pack(side="left", padx=(0, 8))
-
-    def create_desktop_entry():
+    def create_desktop():
         try:
             path = install_service_controls.install_shortcuts()[0]
-            message_text.set("已创建唯一桌面入口：" + path.name)
+            message_var.set("桌面入口已创建：" + path.name)
         except Exception as exc:
             messagebox.showerror("创建桌面入口失败", str(exc))
 
-    ttk.Button(utility, text="创建桌面入口", command=create_desktop_entry).pack(side="left")
-    tk.Label(card, textvariable=message_text, bg="#ffffff", fg="#475569",
-             anchor="w", justify="left", wraplength=490,
-             font=("Microsoft YaHei UI", 9)).pack(fill="x", pady=(5, 0))
+    row_tools = tk.Frame(card, bg=surface)
+    row_tools.pack(fill="x", pady=(0, 8))
+    tools = [
+        ("检查公网连接", lambda: start_async(
+            check_public_connection, lambda result: message_var.set(result))),
+        ("确认新连接授权", confirm_login),
+        ("刷新状态", refresh),
+        ("打开日志", open_logs),
+        ("创建桌面入口", create_desktop),
+    ]
+    for i, (title, callback) in enumerate(tools):
+        column = i % 3
+        row = i // 3
+        b = make_button(row_tools, title, callback)
+        b.grid(row=row, column=column, sticky="ew",
+               padx=(0 if column == 0 else 6, 0), pady=(0, 6))
+        row_tools.grid_columnconfigure(column, weight=1)
+        if i == 0:
+            action_buttons.append(b)
+
+    label(variable=message_var, fg=muted, size=10, pady=(4, 0))
 
     def pulse():
         if window.winfo_exists():
             apply_status()
-            window.after(5000, pulse)
+            try:
+                request = get_pending_login()
+                pending_var.set(
+                    "待确认授权：1 个新连接，请点击「确认新连接授权」。"
+                    if request else "待确认授权：暂无新连接（已有连接无需重复批准）。"
+                )
+            except Exception as exc:
+                pending_var.set("待确认授权：" + str(exc))
+            window.after(4000, pulse)
 
     refresh()
-    window.after(5000, pulse)
+    window.after(150, pump_results)
+    window.after(4000, pulse)
     window.mainloop()
 
 
