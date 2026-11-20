@@ -21,6 +21,7 @@ from scripts import install_autostart, install_service_controls, manage_service
 from scripts.install_service_controls import ensure_app_icon
 from scripts.gui_oauth_approval import get_pending_login, approve_pending_login
 from scripts.app_setup import read_values, config_issues, open_config_wizard
+from scripts.gui_scrolling import ScrollablePane, window_height_for_content
 
 STATE_FILE = ROOT / ".secrets" / "service_status.json"
 LOG_FOLDER = ROOT / ".secrets" / "logs"
@@ -173,8 +174,8 @@ def main() -> None:
         window.iconbitmap(default=str(ensure_app_icon()))
     except (OSError, ValueError):
         pass  # Icon failures must never prevent MCP management.
-    window.geometry("700x570")
-    window.minsize(660, 530)
+    window.geometry("760x700")
+    window.minsize(560, 420)
     window.configure(bg="#f3f6fa")
 
     FONT = "Microsoft YaHei UI"
@@ -182,9 +183,11 @@ def main() -> None:
     ink = "#172438"
     muted = "#475569"
 
-    card = tk.Frame(window, bg=surface, padx=24, pady=20,
+    pane = ScrollablePane(window, background="#f3f6fa")
+    pane.pack(fill="both", expand=True)
+    card = tk.Frame(pane.content, bg=surface, padx=24, pady=20,
                     highlightbackground="#d9e2eb", highlightthickness=1)
-    card.pack(fill="both", expand=True, padx=18, pady=18)
+    card.pack(fill="both", expand=True, padx=14, pady=12)
 
     def label(text=None, *, variable=None, size=10, bold=False, fg=ink, pady=0):
         options = {"textvariable": variable} if variable is not None else {"text": text}
@@ -408,6 +411,14 @@ def main() -> None:
             window.after(4000, pulse)
 
     refresh()
+    # Prefer a height that displays every control on ordinary desktops,
+    # but never exceed the usable screen; the pane still scrolls on laptops.
+    window.update_idletasks()
+    desired_height = card.winfo_reqheight() + 44
+    window.geometry(
+        f"{min(800, max(580, window.winfo_screenwidth() - 80))}x"
+        f"{window_height_for_content(desired_height, window.winfo_screenheight())}"
+    )
     # A fresh installation cannot silently expose an unconfigured service.
     # Show the setup wizard only when required, never rewrite .env automatically.
     if config_issues(read_values()):
