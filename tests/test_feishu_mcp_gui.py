@@ -83,15 +83,54 @@ def test_gui_auth_count_does_not_expose_tokens(tmp_path, monkeypatch):
     assert "secret-refresh-token" not in displayed
 
 
-def test_startup_disable_refuses_to_remove_foreign_file(tmp_path, monkeypatch):
-    target = tmp_path / "Feishu-MCP-Bridge.cmd"
-    monkeypatch.setattr(install_autostart, "startup_path", lambda: target)
-    target.write_text("foreign start command", encoding="utf-8")
+def test_startup_toggle_rejects_foreign_lnk_without_deleting_it(tmp_path, monkeypatch):
+    from tests.test_manage_service import FakeShell
+    target = tmp_path / "Startup" / "飞书 MCP 后台服务.lnk"
+    target.parent.mkdir()
+    target.write_bytes(b"foreign shortcut")
+    shell = FakeShell(startup=target.parent)
+    shell.saved[str(target)] = {
+        "target": str(tmp_path / "foreign.exe"),
+        "arguments": "-m not.ours",
+        "cwd": str(tmp_path),
+    }
+    monkeypatch.setattr(install_autostart, "_windows_shell", lambda: shell)
     assert not install_autostart.startup_enabled()
     with pytest.raises(FileExistsError):
         install_autostart.uninstall()
-    assert target.is_file()
-    target.write_text('@echo off\nstart pythonw -m scripts.autostart_services\n', encoding="utf-8")
+    assert target.read_bytes() == b"foreign shortcut"
+
+
+def test_startup_toggle_uses_silent_lnk_and_migrates_owned_cmd(tmp_path, monkeypatch):
+    from tests.test_manage_service import FakeShell
+    target_folder = tmp_path / "Startup"
+    target_folder.mkdir()
+    shell = FakeShell(startup=target_folder)
+    monkeypatch.setattr(install_autostart, "_windows_shell", lambda: shell)
+    from bridge.deployment_config import ROOT
+    legacy = target_folder / install_autostart.LEGACY_STARTUP_NAME
+    legacy.write_text(
+        f'@echo off\\ncd /d "{ROOT}"\\nstart "" pythonw -m scripts.autostart_services\\n',
+        encoding="utf-8",
+    )
     assert install_autostart.startup_enabled()
+    python = tmp_path / "python.exe"
+    python.write_bytes(b"")
+    (tmp_path / "pythonw.exe").write_bytes(b"")
+    monkeypatch.setattr(install_autostart.sys, "executable", str(python))
+    monkeypatch.setattr(install_autostart, "load_deployment_config", lambda: None)
+    from scripts.install_service_controls import ensure_app_icon
+    monkeypatch.setattr(
+        install_autostart, "ensure_app_icon",
+        lambda: ensure_app_icon(tmp_path / "icon"),
+    )
+    result = install_autostart.install_startup_only()
+    assert result.name.endswith(".lnk")
+    assert result.is_file()
+    assert not legacy.exists()
+    assert install_autostart.startup_enabled()
+    assert shell.saved[str(result)]["arguments"] == "-m scripts.autostart_services"
+    assert shell.saved[str(result)]["target"].endswith("pythonw.exe")
     install_autostart.uninstall()
-    assert not target.exists()
+    assert not result.exists()
+    assert not install_autostart.startup_enabled()
