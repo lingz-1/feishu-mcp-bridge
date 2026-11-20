@@ -135,3 +135,41 @@ OAuth protected resource 与 authorization-server discovery 返回 200，
 注意：当前自建 MCP OAuth 提供者是单用户开发实现，OAuth 客户端和令牌在
 本机加密 SQLite 中；若客户端注册和刷新令牌仍有效，服务正常重启后应能恢复同一 ChatGPT MCP 连接。临时批准文件与授权码仍仅在内存中，重启会失效。
 首次从早期内存版本升级，需要完整授权一次，不能恢复已丢失的旧 Client ID。验证方法见下方。
+
+
+## 6. 真实验收：ChatGPT MCP OAuth 重启后不丢失
+
+以下动作必须在当前单用户 Windows 机器上完成；GitHub CI 只能证明模拟的重启恢复逻辑。
+
+1. 在实际运行的仓库目录拉取当前分支并测试：
+
+   ```cmd
+   git switch feat/chat-confirmed-wiki-deletion
+   git pull origin feat/chat-confirmed-wiki-deletion
+   python -m pip install -r requirements.txt
+   python -m pytest -q tests
+   ```
+
+2. 关闭当前 MCP 服务（原 CMD 中 Ctrl+C），保持固定域名 ngrok 到 8000 的转发，并重新执行
+   `python -m scripts.selfhosted_mcp`。**不要删除** `.env`、`.secrets`、
+   Windows Credential Manager 中的现有密钥。
+3. 如果此前连接是在内存模式下注册且不在持久化数据库中，那么旧 Client ID 无法凭空找回；
+   首次升级后需要在 ChatGPT 中重新添加/授权**一次**。只批准自己刚刚发起且带正确作用域的连接，
+   使用 `python -m scripts.approve_mcp_login` 并输入 `APPROVE`。
+4. 首次连接成功后、**未重启**前运行：
+
+   ```cmd
+   python -m scripts.check_mcp_oauth_state
+   ```
+
+   `Registered OAuth clients` 至少为 1、`Active refresh grants` 至少为 1，
+   才继续重启测试；否则先排查注册和令牌交换，不要多次删除插件。
+5. 停止并再次启动 MCP 服务（不关闭 ngrok、**不**删除 ChatGPT 中的插件）。
+   再次执行 `python -m scripts.check_mcp_oauth_state`：客户端及有效刷新授权应仍存在。
+6. 在**原有 ChatGPT MCP 连接**中直接调用 `wiki_status` 和 `wiki_find_pages`。
+   无需重新添加插件，也无需再次执行本机 `APPROVE`，才算重启持久化真实通过。
+   此步骤如果失败，需要记录安全的错误信息和诊断输出；不要发送访问令牌或客户端密钥。
+
+注意：MCP 授权刷新令牌不是无限期授权；本实现刷新令牌有效期为 7 天，成功刷新后轮换续期。
+过期、撤销、更换 `MCP_PUBLIC_URL`、更换 Windows 登录用户/凭据库，或 ChatGPT 侧主动断连时，
+仍可能需要授权。临时审批文件与授权码故意不跨重启恢复。
