@@ -2,7 +2,7 @@ name: Python test suite
 
 on:
   push:
-    branches: ["feat/feishu-readonly-mcp"]
+    branches: ["feat/feishu-readonly-mcp", "feat/chat-confirmed-wiki-deletion"]
   pull_request:
     branches: ["main"]
 
