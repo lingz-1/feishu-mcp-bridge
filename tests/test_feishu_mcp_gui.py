@@ -15,6 +15,42 @@ import pytest
 from scripts import feishu_mcp_gui as gui
 from scripts import install_autostart
 
+class FakeShortcut:
+    def __init__(self, shell, path):
+        self.shell = shell
+        self.path = path
+        state = shell.saved.get(path, {})
+        self.TargetPath = state.get("target", "")
+        self.Arguments = state.get("arguments", "")
+        self.WorkingDirectory = state.get("cwd", "")
+        self.IconLocation = ""
+        self.Description = ""
+        self.WindowStyle = 1
+
+    def Save(self):
+        self.shell.saved[self.path] = {
+            "target": self.TargetPath,
+            "arguments": self.Arguments,
+            "cwd": self.WorkingDirectory,
+        }
+        target = Path(self.path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"mock shortcut")
+
+
+class FakeShell:
+    def __init__(self, *, startup):
+        self.startup = startup
+        self.saved = {}
+
+    def SpecialFolders(self, name):
+        assert name == "Startup"
+        return str(self.startup)
+
+    def CreateShortcut(self, path):
+        return FakeShortcut(self, path)
+
+
 
 def test_gui_import_and_stopped_status_do_not_require_tk_display(monkeypatch):
     monkeypatch.setattr(gui.manage_service, "owned_supervisors", lambda: [])
@@ -84,7 +120,6 @@ def test_gui_auth_count_does_not_expose_tokens(tmp_path, monkeypatch):
 
 
 def test_startup_toggle_rejects_foreign_lnk_without_deleting_it(tmp_path, monkeypatch):
-    from tests.test_manage_service import FakeShell
     target = tmp_path / "Startup" / "飞书 MCP 后台服务.lnk"
     target.parent.mkdir()
     target.write_bytes(b"foreign shortcut")
@@ -102,7 +137,6 @@ def test_startup_toggle_rejects_foreign_lnk_without_deleting_it(tmp_path, monkey
 
 
 def test_startup_toggle_uses_silent_lnk_and_migrates_owned_cmd(tmp_path, monkeypatch):
-    from tests.test_manage_service import FakeShell
     target_folder = tmp_path / "Startup"
     target_folder.mkdir()
     shell = FakeShell(startup=target_folder)
