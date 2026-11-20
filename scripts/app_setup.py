@@ -22,6 +22,8 @@ FIELDS = (
     ("MCP_PUBLIC_URL", "固定 MCP 公网地址（https://域名/mcp）", False),
     ("FEISHU_OAUTH_REDIRECT_URI", "飞书 OAuth 回调地址（可选）", False),
     ("NGROK_EXECUTABLE", "ngrok.exe 路径（已加 PATH 可留空）", False),
+    ("NGROK_MCP_CONFIG", "MCP 域名对应的 ngrok 配置文件（必填）", False),
+    ("NGROK_FEISHU_CONFIG", "飞书回调域名对应的 ngrok 配置文件（按需）", False),
 )
 
 DEFAULTS = {
@@ -31,6 +33,7 @@ DEFAULTS = {
     "MCP_HOST": "127.0.0.1",
     "MCP_PORT": "8000",
     "FEISHU_OAUTH_CALLBACK_PORT": "8765",
+    "FEISHU_CALLBACK_TUNNEL_ALWAYS_ON": "false",
 }
 
 
@@ -77,6 +80,25 @@ def config_issues(values: dict[str, str], *, require_ngrok: bool = True) -> list
         issues.append("需要启用 FEISHU_ENABLED=true。")
     if values.get("MCP_HOST", "127.0.0.1") != "127.0.0.1":
         issues.append("MCP 只允许绑定 127.0.0.1。")
+    callback_setting = values.get("FEISHU_CALLBACK_TUNNEL_ALWAYS_ON", "false").lower()
+    if callback_setting not in ("true", "false"):
+        issues.append("飞书回调隧道开关只能设为 true 或 false。")
+    callback_active = callback_setting == "true"
+    if callback_active and not redirect:
+        issues.append("要常驻启动飞书回调隧道，必须先配置飞书 OAuth 回调地址。")
+    for key, caption in (
+        ("NGROK_MCP_CONFIG", "MCP ngrok 配置文件"),
+        ("NGROK_FEISHU_CONFIG", "飞书回调 ngrok 配置文件"),
+    ):
+        config = values.get(key, "").strip()
+        if config:
+            conf_path = Path(os.path.expandvars(config)).expanduser()
+            if not conf_path.is_file():
+                issues.append(f"{caption}不存在：请在配置窗口重新选择文件。")
+    if callback_active and not values.get("NGROK_FEISHU_CONFIG", "").strip():
+        issues.append("常驻启动飞书回调隧道需要填写其 ngrok 配置文件。")
+    if require_ngrok and not values.get("NGROK_MCP_CONFIG", "").strip():
+        issues.append("请指定 MCP 域名所属账号的 ngrok 配置文件，避免错误使用默认账号。")
     if require_ngrok:
         ngrok = values.get("NGROK_EXECUTABLE", "").strip()
         if ngrok:
@@ -89,7 +111,7 @@ def config_issues(values: dict[str, str], *, require_ngrok: bool = True) -> list
 
 def update_env(values: dict[str, str], *, root: Path = ROOT) -> Path:
     """Preserve unrelated keys/comments. Reject duplicate keys and malformed input."""
-    allowed = {f[0] for f in FIELDS}
+    allowed = {f[0] for f in FIELDS} | {"FEISHU_CALLBACK_TUNNEL_ALWAYS_ON"}
     if not set(values).issubset(allowed):
         raise ValueError("Unsupported configuration field.")
     for key, val in values.items():
@@ -100,7 +122,7 @@ def update_env(values: dict[str, str], *, root: Path = ROOT) -> Path:
     previous = read_values(root)
     desired = {**previous, **values}
     for k, default in DEFAULTS.items():
-        desired[k] = previous.get(k, default) or default
+        desired[k] = values.get(k, previous.get(k, default)) or default
     # Explicit user action to save the setup enables the configured MCP.
     desired["FEISHU_ENABLED"] = "true"
     problems = config_issues(desired, require_ngrok=False)
@@ -196,55 +218,84 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
     import tkinter as tk
     from tkinter import filedialog, messagebox
 
+    from scripts.gui_scrolling import ScrollablePane, window_height_for_content
+
     current = read_values()
     win = tk.Toplevel(parent)
-    win.title("飞书 MCP · 首次配置")
-    win.geometry("740x640")
-    win.minsize(680, 580)
+    win.title("飞书 MCP · 配置 .env")
+    win.geometry("760x680")
+    win.minsize(560, 420)
     win.configure(bg="#f7fafc")
     win.transient(parent)
     win.grab_set()
 
     tk.Label(win, text="配置飞书 MCP", bg="#f7fafc", fg="#1e293b",
-             font=("Microsoft YaHei UI", 18, "bold")).pack(anchor="w", padx=24, pady=(20, 6))
-    tk.Label(win, text="配置仅保存在本机 .env，不会上传。已有配置不会被模板覆盖。",
-             bg="#f7fafc", fg="#475569", font=("Microsoft YaHei UI", 10)
-             ).pack(anchor="w", padx=24, pady=(0, 18))
+             font=("Microsoft YaHei UI", 17, "bold")).pack(
+                 anchor="w", padx=24, pady=(16, 3))
+    tk.Label(
+        win, text="选择对应账号的两份 ngrok 配置文件；敏感信息只保存在本机。",
+        bg="#f7fafc", fg="#475569", font=("Microsoft YaHei UI", 10),
+        wraplength=680, anchor="w", justify="left",
+    ).pack(fill="x", padx=24, pady=(0, 8))
 
-    body = tk.Frame(win, bg="#f7fafc")
-    body.pack(fill="x", padx=24)
+    # Keep Save/Cancel accessible at every window size. Scroll only the fields.
+    footer = tk.Frame(win, bg="#f7fafc")
+    footer.pack(side="bottom", fill="x", padx=22, pady=(9, 14))
+    scroll = ScrollablePane(win, background="#f7fafc")
+    scroll.pack(side="top", fill="both", expand=True, padx=(17, 6))
+    body = tk.Frame(scroll.content, bg="#f7fafc", padx=6, pady=5)
+    body.pack(fill="both", expand=True)
+
     entries = {}
+    browse_keys = {"NGROK_EXECUTABLE", "NGROK_MCP_CONFIG", "NGROK_FEISHU_CONFIG"}
     for i, (key, title, secret) in enumerate(FIELDS):
         tk.Label(body, text=title, bg="#f7fafc", anchor="w",
-                 font=("Microsoft YaHei UI", 10)).grid(row=i * 2, column=0, sticky="w", pady=(5, 0))
+                 font=("Microsoft YaHei UI", 10)).grid(
+                     row=i * 2, column=0, sticky="w", pady=(7, 0))
         entry = tk.Entry(body, font=("Microsoft YaHei UI", 10),
                          show="*" if secret else "", relief="solid", bd=1)
-        entry.grid(row=i * 2 + 1, column=0, sticky="ew", pady=(1, 8), ipady=5)
+        entry.grid(row=i * 2 + 1, column=0, sticky="ew", pady=(1, 5), ipady=5)
         entry.insert(0, current.get(key, ""))
         entries[key] = entry
-        if key == "NGROK_EXECUTABLE":
-            tk.Button(body, text="浏览…", command=lambda e=entry: _pick_ngrok(e, filedialog),
-                      font=("Microsoft YaHei UI", 9)).grid(row=i * 2 + 1, column=1, padx=8)
+        if key in browse_keys:
+            kinds = (("ngrok.exe", "ngrok.exe"), ("所有文件", "*.*")) if key == "NGROK_EXECUTABLE" else (
+                ("ngrok 配置", "*.yml *.yaml"), ("所有文件", "*.*")
+            )
+            tk.Button(
+                body, text="浏览…",
+                command=lambda e=entry, formats=kinds: _pick_file(e, filedialog, formats),
+                font=("Microsoft YaHei UI", 9),
+            ).grid(row=i * 2 + 1, column=1, padx=7, sticky="ew")
     body.grid_columnconfigure(0, weight=1)
 
-    tk.Label(win, text="还需要在飞书开放平台授予读写权限；ngrok 账号需配置固定域名。",
-             bg="#f7fafc", fg="#475569", font=("Microsoft YaHei UI", 9)
-             ).pack(anchor="w", padx=24, pady=(8, 10))
-
-    footer = tk.Frame(win, bg="#f7fafc")
-    footer.pack(fill="x", side="bottom", padx=24, pady=22)
+    callback_var = tk.BooleanVar(
+        value=current.get("FEISHU_CALLBACK_TUNNEL_ALWAYS_ON", "false").lower() == "true"
+    )
+    tk.Checkbutton(
+        body, text="需要时：让飞书 OAuth 回调隧道与 MCP 一起常驻启动",
+        variable=callback_var, bg="#f7fafc", fg="#1e293b",
+        activebackground="#f7fafc", font=("Microsoft YaHei UI", 10),
+        selectcolor="#f7fafc", anchor="w",
+    ).grid(row=len(FIELDS) * 2, column=0, columnspan=2, sticky="w", pady=(12, 5))
+    tk.Label(
+        body, bg="#f7fafc", fg="#475569", justify="left",
+        text="两份配置文件可以对应不同的 ngrok 账号。"
+             "MCP 配置必须填写；飞书回调隧道无需日常常驻，可按需启用。",
+        font=("Microsoft YaHei UI", 9), wraplength=620,
+    ).grid(row=len(FIELDS) * 2 + 1, column=0, columnspan=2, sticky="w", pady=(3, 14))
 
     def save():
-        data = {k: e.get().strip() for k, e in entries.items()}
+        data = {k: entry.get().strip() for k, entry in entries.items()}
+        data["FEISHU_CALLBACK_TUNNEL_ALWAYS_ON"] = (
+            "true" if callback_var.get() else "false"
+        )
         try:
-            update_env(data)
-            problems = config_issues(read_values())
+            problems = config_issues({**read_values(), **data, "FEISHU_ENABLED": "true"})
             if problems:
-                messagebox.showwarning(
-                    "已保存，但尚未就绪", "\n".join(problems), parent=win
-                )
-            else:
-                messagebox.showinfo("配置完成", "已保存到当前用户目录，可以启动服务。", parent=win)
+                messagebox.showerror("配置尚未就绪", "\n".join(problems), parent=win)
+                return
+            update_env(data)
+            messagebox.showinfo("配置完成", "配置已保存在本机，可以启动服务。", parent=win)
             win.destroy()
             on_saved()
         except (OSError, ValueError) as exc:
@@ -272,20 +323,29 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
         except (OSError, ValueError) as exc:
             messagebox.showerror("导入失败", str(exc), parent=win)
 
-    tk.Button(footer, text="导入原项目配置", command=import_old,
-              font=("Microsoft YaHei UI", 10), padx=10, pady=8
-              ).pack(side="left")
-    tk.Button(footer, text="保存配置", command=save,
-              bg="#1455a4", fg="white", font=("Microsoft YaHei UI", 10, "bold"),
-              padx=18, pady=8).pack(side="right")
-    tk.Button(footer, text="取消", command=win.destroy,
-              font=("Microsoft YaHei UI", 10), padx=14, pady=8
-              ).pack(side="right", padx=(0, 12))
+    tk.Button(
+        footer, text="导入原项目配置", command=import_old,
+        font=("Microsoft YaHei UI", 10), padx=10, pady=7,
+    ).pack(side="left")
+    tk.Button(
+        footer, text="保存配置", command=save, bg="#1455a4", fg="white",
+        font=("Microsoft YaHei UI", 10, "bold"), padx=18, pady=7,
+    ).pack(side="right")
+    tk.Button(
+        footer, text="取消", command=win.destroy,
+        font=("Microsoft YaHei UI", 10), padx=14, pady=7,
+    ).pack(side="right", padx=(0, 10))
+    win.update_idletasks()
+    desired = body.winfo_reqheight() + footer.winfo_reqheight() + 120
+    win.geometry(
+        f"{min(820, max(580, win.winfo_screenwidth() - 80))}x"
+        f"{window_height_for_content(desired, win.winfo_screenheight())}"
+    )
 
 
-def _pick_ngrok(entry, filedialog):
+def _pick_file(entry, filedialog, filetypes):
     picked = filedialog.askopenfilename(
-        title="选择 ngrok.exe", filetypes=[("ngrok.exe", "ngrok.exe"), ("所有文件", "*.*")]
+        title="选择 ngrok 可执行文件或配置文件", filetypes=filetypes
     )
     if picked:
         entry.delete(0, "end")
