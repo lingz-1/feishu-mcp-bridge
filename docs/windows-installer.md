@@ -11,11 +11,19 @@
 
 1. 下载并运行 **FeishuMCP-Setup.exe**，不需要安装 Python、pip、Git，也不需要运行 `.cmd`。
 2. 从桌面或开始菜单打开 **Feishu MCP**。**首次打开自动弹出配置向导**，若关闭可随时在窗口点击「配置 .env」。
-3. 填写飞书应用 ID、Secret、允许访问的 Wiki 空间 ID、固定 MCP HTTPS 地址等信息；可选择 ngrok.exe 路径（若已配置到 PATH 则留空）。点击保存时校验格式，不会上传配置。
+3. 填写飞书应用 ID、Secret、允许访问的 Wiki 空间 ID、固定 MCP HTTPS 地址等信息。分别选择 **MCP 域名对应的 ngrok 配置文件**（必填）和**飞书 OAuth 回调域名对应的 ngrok 配置文件**（回调隧道常驻时必填），避免两个账号或固定域名错用同一份默认配置。ngrok.exe 路径可选（已配置到 PATH 可留空）。点击保存会检查文件是否存在，配置不会上传。
 4. 根据引导在飞书开放平台设置应用权限及用户授权；ngrok 账号、固定域名也必须在 ngrok 官方工具中配置完毕。**ngrok 未内置于安装包**，没有 ngrok 时不能启动公网隧道。
 5. 配置和授权就绪后，在 GUI 点击「启动」，再在 ChatGPT 连接固定的 `MCP_PUBLIC_URL` 并按图形界面确认新连接授权。
 
 其中第 4 步使用的飞书用户 OAuth 授权需要已有的回调隧道及飞书开放平台配置；**配置向导不等于自动获取飞书用户授权**。安装包仅替代 Python 环境、启动脚本与手动编辑 .env，不能绕过第三方官方授权流程。
+
+## GUI 窗口显示和两套 ngrok 配置
+
+管理界面和首次配置向导都支持鼠标滚轮、触控板、右侧滚动条，并会根据屏幕高度调整默认窗口尺寸。配置向导的「保存配置」「取消」始终位于可见底栏。
+
+如果 ngrok 报 `ERR_NGROK_320`（domain is reserved for another account），检查 **`NGROK_MCP_CONFIG`** 是否指向拥有该 MCP 固定域名的账号配置文件，而不是当前用户的 ngrok 默认配置。**`NGROK_FEISHU_CONFIG`** 用于另一条飞书授权回调隧道，可以是不同账号。只有启用 `FEISHU_CALLBACK_TUNNEL_ALWAYS_ON=true` 才会让回调隧道随 MCP 一同常驻运行；正常读取知识库不需要常驻回调隧道。
+
+文件选择框只保存本地 YAML 路径，不复制或上传其中的 authtoken。调整 ngrok 配置文件路径不会重置 ChatGPT/飞书 OAuth 授权，已有有效的固定 MCP URL 应保留原样。
 
 ## 旧版 Python 用户迁移（保留授权）
 
