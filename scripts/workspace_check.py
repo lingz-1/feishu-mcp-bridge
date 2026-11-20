@@ -35,7 +35,7 @@ def main() -> int:
     stage = "listing Wiki nodes"
     try:
         print("Checking", len(config.allowed_space_ids), "authorized Wiki space(s)...")
-        print("Mode: user access token; read-only directory traversal.")
+        print("Diagnostic: listing Wiki directory only; the normal MCP can read AND write.")
         workspace = WikiWorkspace(service)
         catalogue = workspace.tree()
         print("PASS: Wiki workspace reachable with saved Feishu user authorization.")
@@ -46,7 +46,7 @@ def main() -> int:
         if catalogue["truncated"]:
             print("More pages are available via wiki_find_pages(query).")
         if not args.demo:
-            print("READ ONLY: no pages were changed; no links or document IDs needed.")
+            print("READ ONLY DIAGNOSTIC: no pages were changed. This does not disable MCP writes.")
             return 0
         if os.getenv("FEISHU_MCP_WRITE_ENABLED", "").lower() != "true":
             print("STOP: FEISHU_MCP_WRITE_ENABLED must be true for demo write.")
