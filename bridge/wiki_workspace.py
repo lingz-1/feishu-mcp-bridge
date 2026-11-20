@@ -355,7 +355,10 @@ class WikiWorkspace:
             "created": True,
             "space_id": target_space,
             "title": title,
-            "path": parent_path.strip("/") + "/" + title if parent_path else title,
+            "path": (
+                parent_path.strip("/") + "/" + title.replace("%", "%25").replace("/", "%2F").replace("\\", "%5C")
+                if parent_path else title.replace("%", "%25").replace("/", "%2F").replace("\\", "%5C")
+            ),
             "url": f"wiki/{output['node_token']}",
         }
         if blocks:
