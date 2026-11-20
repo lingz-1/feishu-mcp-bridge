@@ -109,6 +109,29 @@ def test_missing_config_files_and_callback_requirement_are_detected(tmp_path):
     assert any("飞书回调" in issue and "配置文件" in issue for issue in problems)
 
 
+def test_feishu_oauth_mode_explicit_setup_selection_and_persistence(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_setup, "load_dotenv", lambda *args, **kwargs: None)
+    assert app_setup.DEFAULTS["FEISHU_USER_OAUTH_MODE"] == "pkce_s256"
+    with pytest.raises(ValueError, match="Unsupported configuration field"):
+        app_setup.update_env({"FEISHU_OAUTH_UNSUPPORTED": "true"}, root=tmp_path)
+    for mode in ("pkce_s256", "confidential_no_pkce"):
+        values = {**VALID, "FEISHU_USER_OAUTH_MODE": mode}
+        app_setup.update_env(values, root=tmp_path)
+        assert app_setup.read_values(tmp_path)["FEISHU_USER_OAUTH_MODE"] == mode
+        assert app_setup.config_issues({
+            **app_setup.read_values(tmp_path), "FEISHU_ENABLED": "true"
+        }, require_ngrok=False) == []
+    wrong = {**VALID, "FEISHU_USER_OAUTH_MODE": "auto_retry_old_code",
+             "FEISHU_ENABLED": "true"}
+    assert any("OAuth 模式无效" in x for x in app_setup.config_issues(
+        wrong, require_ngrok=False,
+    ))
+    before = (tmp_path / ".env").read_bytes()
+    with pytest.raises(ValueError, match="模式无效"):
+        app_setup.update_env({"FEISHU_USER_OAUTH_MODE": "auto_retry_old_code"}, root=tmp_path)
+    assert (tmp_path / ".env").read_bytes() == before
+
+
 def test_configuration_invalid_does_not_overwrite_existing_file(tmp_path, monkeypatch):
     monkeypatch.setattr(app_setup, "load_dotenv", lambda *args, **kwargs: None)
     target = tmp_path / ".env"
