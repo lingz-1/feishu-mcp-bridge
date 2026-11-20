@@ -86,7 +86,7 @@ def read_authorization() -> str:
         return f"OAuth 已加密保存：{clients} 个客户端、{grants} 个有效刷新授权。"
     if clients:
         return "已保存 OAuth 客户端，但暂无有效刷新授权，可能需要重新授权。"
-    return "尚无已注册的 ChatGPT OAuth 客户端。"
+    return "尚无已注册 ChatGPT 客户端；如果以前连接成功过，请使用「恢复旧版 ChatGPT OAuth」。"
 
 
 def check_public_connection() -> str:
