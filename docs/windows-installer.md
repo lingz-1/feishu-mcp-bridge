@@ -36,6 +36,20 @@
 
 若迁移时原服务正在写 OAuth SQLite，先停止旧服务再导入；不要强行复制正在更新的凭据。OAuth 的 Windows 凭据管理器密钥不能凭安装包迁移到其他 Windows 用户或电脑。
 
+## ChatGPT 报 Client ID not found 的恢复方法
+
+如果 EXE 显示「尚无已注册 ChatGPT OAuth 客户端」，但此前在 Python 版已经连接成功，通常是**新旧软件的数据目录不同**。旧版注册保存在原仓库 `.secrets/mcp_oauth.sqlite3`，新版位于 `%LOCALAPPDATA%\\FeishuMCP\\.secrets\\mcp_oauth.sqlite3`。
+
+**不要清空 ChatGPT 连接或手动删除数据库。** 应用提供单独的「恢复旧版 ChatGPT OAuth」，即使新版 `.env` 已经配置好也可以使用：
+
+1. 在新版管理窗口点击「停止」，确认后台和旧版 MCP 都已停止。
+2. 点击「恢复旧版 ChatGPT OAuth」，选择原 Python 项目的 `.env` 文件。
+3. 程序验证原版与新版的 `MCP_PUBLIC_URL` 完全一致，并使用**同一个 Windows 登录用户**的系统凭据读取旧数据库。只显示恢复数量，不显示 Client ID 或令牌。
+4. 确认恢复。**新版已有任何已注册客户端、Access Token 或 Refresh Token 时自动拒绝覆盖**；原 `.env`、新版 `.env` 和旧数据库都不修改。
+5. 完成后点击「启动」，等待状态显示原有客户端，然后重新测试 ChatGPT 连接。
+
+如果旧数据库丢失、Windows 凭据管理器的原密钥无法访问，或已经更换 MCP 固定域名，原 Client ID 无法凭空恢复。这时必须通过 ChatGPT 重新建立连接并完成新的本地授权。不要手工伪造 Client ID 或修改加密数据库。
+
 ## 配置及数据路径
 
 安装版程序位于当前用户目录的 `%LOCALAPPDATA%\Programs\FeishuMCP\`；配置、加密授权、状态和日志存储在**独立**的 `%LOCALAPPDATA%\FeishuMCP\`：
