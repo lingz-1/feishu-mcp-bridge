@@ -123,6 +123,18 @@ def main() -> int:
                 server.handle_request()
             if callback.succeeded:
                 print("PASS: Feishu user authorization. Token stored in OS credential manager.")
+                # Safe diagnostics only: do not print token material.
+                record = manager.store.load()
+                if record is not None:
+                    if record.refresh_token:
+                        print("PASS: refresh_token stored; automatic renewal is available.")
+                        if record.refresh_expires_at is not None:
+                            days = max(0.0, (record.refresh_expires_at - time.time()) / 86400)
+                            print(f"Refresh token lifetime remaining: {days:.1f} days.")
+                    else:
+                        print("WARN: no refresh_token granted; user login will be needed")
+                        print("after access token expiry (usually about 2 hours).")
+                        print("Enable/publish user scope offline_access, then reauthorize once.")
                 return 0
             if callback.finished:
                 print("FAIL:", callback.failure_reason or "OAuth ended without a stored user token.")
