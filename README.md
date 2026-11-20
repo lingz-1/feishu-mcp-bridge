@@ -1,8 +1,20 @@
 # 推荐：飞书知识空间模式（无需文档 ID）
 
-已完成用户 OAuth 和测试文档读写后，**日常只需配置知识空间 ID**：
-`FEISHU_ALLOWED_SPACE_IDS`。默认写入关闭；若要在已认证的 MCP
-直接创建/修改内部文档，只需一次设置 `FEISHU_MCP_WRITE_ENABLED=true`。
+已完成用户 OAuth 和测试文档读写后，**正式模式就是知识库读写一体**。
+在 `.env` 配置一次知识空间和已开通的飞书用户读写权限即可：
+
+```dotenv
+FEISHU_ENABLED=true
+FEISHU_ALLOWED_SPACE_IDS=你的知识空间ID
+FEISHU_USER_SCOPES=docx:document wiki:wiki offline_access
+FEISHU_MCP_WRITE_ENABLED=true
+```
+
+`wiki_create_page`、`wiki_append_page`、`wiki_replace_text`、
+`wiki_rename_page` 均已在正式 MCP 注册；日常写入无须输入 `WRITE`，
+也不需要运行测试脚本。`workspace_check` 无参数时仅浏览目录，
+它的“READ ONLY”只描述**该次诊断动作**，不代表正式 MCP 是只读。
+删除操作仍沿用单独的保护机制。
 
 内部文档的标题、目录路径、底层 Docx ID 和版本号均由服务自动发现与校验；
 不需要再填写 `FEISHU_ALLOWED_DOCUMENT_IDS` 或每篇文档的 URL。
@@ -24,7 +36,7 @@ python -m scripts.workspace_check
 
 # Feishu MCP Bridge — Python SDK 2.x
 
-Private **read-only** prototype for accessing selected Feishu Wiki/Docx content from MCP. Current tools: `ping`, `list_wikis`, `list_wiki_nodes`, and `read_document`. OAuth v3 `tenant_access_token` is cached; Wiki/document IDs must be explicitly allowlisted. No editing is enabled yet.
+**Legacy prototype notes (not the current Wiki workspace).** The old tenant-token read-only tools and direct document allowlists described below are retained for reference, but they are NOT the recommended application entrypoint. Use `scripts.selfhosted_mcp` for authenticated HTTP access or `scripts.local_user_mcp` for a trusted local stdio client. The modern space-scoped toolbox is read-write.
 
 ## Run locally (Windows CMD)
 
