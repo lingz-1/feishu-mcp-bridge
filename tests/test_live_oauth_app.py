@@ -28,6 +28,7 @@ def test_real_build_app_uses_public_pkce_metadata(monkeypatch, tmp_path):
     monkeypatch.setattr(selfhosted_mcp, "make_service", lambda config: object())
     monkeypatch.setattr(selfhosted_mcp, "install_workspace_tools", lambda *args, **kwargs: None)
     monkeypatch.setattr(selfhosted_mcp, "__file__", str(tmp_path / "scripts" / "selfhosted_mcp.py"))
+    (tmp_path / ".secrets").mkdir(parents=True)
     app = selfhosted_mcp.build_app()
 
     async def check():
