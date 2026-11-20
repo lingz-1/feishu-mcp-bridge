@@ -24,6 +24,7 @@ FIELDS = (
     ("NGROK_EXECUTABLE", "ngrok.exe 路径（已加 PATH 可留空）", False),
     ("NGROK_MCP_CONFIG", "MCP 域名对应的 ngrok 配置文件（必填）", False),
     ("NGROK_FEISHU_CONFIG", "飞书回调域名对应的 ngrok 配置文件（按需）", False),
+    ("FEISHU_USER_OAUTH_MODE", "飞书 OAuth 授权模式（可选）", False),
 )
 
 DEFAULTS = {
@@ -34,6 +35,7 @@ DEFAULTS = {
     "MCP_PORT": "8000",
     "FEISHU_OAUTH_CALLBACK_PORT": "8765",
     "FEISHU_CALLBACK_TUNNEL_ALWAYS_ON": "false",
+    "FEISHU_USER_OAUTH_MODE": "pkce_s256",
 }
 
 
@@ -80,6 +82,9 @@ def config_issues(values: dict[str, str], *, require_ngrok: bool = True) -> list
         issues.append("需要启用 FEISHU_ENABLED=true。")
     if values.get("MCP_HOST", "127.0.0.1") != "127.0.0.1":
         issues.append("MCP 只允许绑定 127.0.0.1。")
+    oauth_mode = values.get("FEISHU_USER_OAUTH_MODE", "pkce_s256").strip().lower()
+    if oauth_mode not in ("pkce_s256", "confidential_no_pkce"):
+        issues.append("飞书 OAuth 模式无效：请使用 PKCE S256 或机密客户端（无 PKCE）。")
     callback_setting = values.get("FEISHU_CALLBACK_TUNNEL_ALWAYS_ON", "false").lower()
     if callback_setting not in ("true", "false"):
         issues.append("飞书回调隧道开关只能设为 true 或 false。")
@@ -216,7 +221,7 @@ def import_existing(source: Path, *, root: Path = ROOT) -> str:
 
 def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
     import tkinter as tk
-    from tkinter import filedialog, messagebox
+    from tkinter import filedialog, messagebox, ttk
 
     from scripts.gui_scrolling import ScrollablePane, window_height_for_content
 
@@ -252,10 +257,18 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
         tk.Label(body, text=title, bg="#f7fafc", anchor="w",
                  font=("Microsoft YaHei UI", 10)).grid(
                      row=i * 2, column=0, sticky="w", pady=(7, 0))
-        entry = tk.Entry(body, font=("Microsoft YaHei UI", 10),
-                         show="*" if secret else "", relief="solid", bd=1)
-        entry.grid(row=i * 2 + 1, column=0, sticky="ew", pady=(1, 5), ipady=5)
-        entry.insert(0, current.get(key, ""))
+        if key == "FEISHU_USER_OAUTH_MODE":
+            entry = ttk.Combobox(
+                body, values=("pkce_s256", "confidential_no_pkce"),
+                state="readonly", font=("Microsoft YaHei UI", 10),
+            )
+            entry.grid(row=i * 2 + 1, column=0, sticky="ew", pady=(1, 5), ipady=5)
+            entry.set(current.get(key, DEFAULTS[key]) or DEFAULTS[key])
+        else:
+            entry = tk.Entry(body, font=("Microsoft YaHei UI", 10),
+                             show="*" if secret else "", relief="solid", bd=1)
+            entry.grid(row=i * 2 + 1, column=0, sticky="ew", pady=(1, 5), ipady=5)
+            entry.insert(0, current.get(key, ""))
         entries[key] = entry
         if key in browse_keys:
             kinds = (("ngrok.exe", "ngrok.exe"), ("所有文件", "*.*")) if key == "NGROK_EXECUTABLE" else (
@@ -267,6 +280,13 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
                 font=("Microsoft YaHei UI", 9),
             ).grid(row=i * 2 + 1, column=1, padx=7, sticky="ew")
     body.grid_columnconfigure(0, weight=1)
+    tk.Label(
+        body, text="默认 PKCE S256（推荐）。若飞书明确返回 20049，"
+             "且使用带 App Secret 的机密客户端，可手动选择 confidential_no_pkce。"
+             "保存后必须发起一轮全新的授权；程序不会自动降级或重试旧授权码。",
+        bg="#f7fafc", fg="#475569", font=("Microsoft YaHei UI", 9),
+        wraplength=620, justify="left",
+    ).grid(row=len(FIELDS) * 2, column=0, columnspan=2, sticky="w", pady=(9, 5))
 
     callback_var = tk.BooleanVar(
         value=current.get("FEISHU_CALLBACK_TUNNEL_ALWAYS_ON", "false").lower() == "true"
@@ -276,13 +296,13 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
         variable=callback_var, bg="#f7fafc", fg="#1e293b",
         activebackground="#f7fafc", font=("Microsoft YaHei UI", 10),
         selectcolor="#f7fafc", anchor="w",
-    ).grid(row=len(FIELDS) * 2, column=0, columnspan=2, sticky="w", pady=(12, 5))
+    ).grid(row=len(FIELDS) * 2 + 1, column=0, columnspan=2, sticky="w", pady=(12, 5))
     tk.Label(
         body, bg="#f7fafc", fg="#475569", justify="left",
         text="两份配置文件可以对应不同的 ngrok 账号。"
              "MCP 配置必须填写；飞书回调隧道无需日常常驻，可按需启用。",
         font=("Microsoft YaHei UI", 9), wraplength=620,
-    ).grid(row=len(FIELDS) * 2 + 1, column=0, columnspan=2, sticky="w", pady=(3, 14))
+    ).grid(row=len(FIELDS) * 2 + 2, column=0, columnspan=2, sticky="w", pady=(3, 14))
 
     def save():
         data = {k: entry.get().strip() for k, entry in entries.items()}
@@ -294,6 +314,17 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
             if problems:
                 messagebox.showerror("配置尚未就绪", "\n".join(problems), parent=win)
                 return
+            if (data["FEISHU_USER_OAUTH_MODE"] == "confidential_no_pkce"
+                    and current.get("FEISHU_USER_OAUTH_MODE", "pkce_s256") != "confidential_no_pkce"):
+                if not messagebox.askyesno(
+                    "确认飞书 OAuth 模式",
+                    "已选择机密客户端授权模式（无 PKCE）。只有在你使用"
+                    "带 App Secret 的飞书机密客户端，并明确确认此模式时才应使用。\n\n"
+                    "保存后请重新点击「重新授权飞书」，生成新的授权码。"
+                    "不会重试或复用之前失败的授权码。\n\n确定保存吗？",
+                    parent=win,
+                ):
+                    return
             update_env(data)
             messagebox.showinfo("配置完成", "配置已保存在本机，可以启动服务。", parent=win)
             win.destroy()
