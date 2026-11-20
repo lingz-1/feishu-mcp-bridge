@@ -89,9 +89,9 @@ def load_deployment_config(*, require_ngrok: bool = True) -> DeploymentConfig:
     if not ngrok_bin:
         raise FeishuError("ngrok was not found on PATH.")
     if require_ngrok:
-        mcp_config = _config_path(
-            "NGROK_MCP_CONFIG", r"%USERPROFILE%\ngrok-mcp.yml" if os.name == "nt" else "~/ngrok-mcp.yml"
-        )
+        # Reuse the current user's default ngrok configuration unless the
+        # operator explicitly specifies the MCP account configuration.
+        mcp_config = _config_path("NGROK_MCP_CONFIG")
         callback_config = _config_path("NGROK_FEISHU_CONFIG")
     else:
         mcp_config = None
