@@ -1,3 +1,27 @@
+# 推荐：飞书知识空间模式（无需文档 ID）
+
+已完成用户 OAuth 和测试文档读写后，**日常只需配置知识空间 ID**：
+`FEISHU_ALLOWED_SPACE_IDS`。默认写入关闭；若要在已认证的 MCP
+直接创建/修改内部文档，只需一次设置 `FEISHU_MCP_WRITE_ENABLED=true`。
+
+内部文档的标题、目录路径、底层 Docx ID 和版本号均由服务自动发现与校验；
+不需要再填写 `FEISHU_ALLOWED_DOCUMENT_IDS` 或每篇文档的 URL。
+查看 **[完整的简化配置和使用说明](docs/space-only-setup.md)**。
+
+```cmd
+git pull
+python -m pip install -r requirements.txt
+python -m pytest -q tests
+python -m scripts.workspace_check
+```
+
+已有文档读写联调结果不会受影响。本模式通过授权知识库内的目录自动
+查找文件，同名页面要求完整路径；普通编辑无需再次用 CMD 批准，
+删除则必须经本机一次性确认。真实公网 MCP 必须使用独立 OAuth，
+不能暴露匿名服务。远程 ChatGPT 插件端到端连接仍需实机验证。
+
+---
+
 # Feishu MCP Bridge — Python SDK 2.x
 
 Private **read-only** prototype for accessing selected Feishu Wiki/Docx content from MCP. Current tools: `ping`, `list_wikis`, `list_wiki_nodes`, and `read_document`. OAuth v3 `tenant_access_token` is cached; Wiki/document IDs must be explicitly allowlisted. No editing is enabled yet.
