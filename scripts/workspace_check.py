@@ -1,7 +1,8 @@
 """One-command inspection of the allowed Wiki workspace, without document URLs.
 
-Default behavior is read-only. --demo creates and updates ONE new test Wiki
-page after explicit terminal approval; it never touches existing pages.
+Default behavior is read-only. The explicit --demo flag authorizes creation
+and editing of ONE NEW test Wiki page; existing pages are never touched.
+No repeated terminal WRITE prompt is required.
 """
 from __future__ import annotations
 
@@ -50,17 +51,12 @@ def main() -> int:
         if os.getenv("FEISHU_MCP_WRITE_ENABLED", "").lower() != "true":
             print("STOP: FEISHU_MCP_WRITE_ENABLED must be true for demo write.")
             return 2
-        if not sys.stdin.isatty():
-            print("STOP: --demo requires a local interactive terminal.")
-            return 2
         title = "MCP Bridge 空间模式测试 " + secrets.token_hex(4)
-        print("The demo will CREATE a new Wiki page in the allowed space:")
+        print("EXPLICIT --demo: creating ONE new Wiki test page in the allowed space.")
         print("Title:", title)
         print("Then append/replace one test paragraph and read it back.")
         print("Existing Wiki pages will never be modified.")
-        if input("Type WRITE to create this test page: ").strip() != "WRITE":
-            print("Cancelled without modification.")
-            return 1
+        print("No terminal WRITE prompt: --demo is the explicit test-write request.")
 
         stage = "create"
         try:
