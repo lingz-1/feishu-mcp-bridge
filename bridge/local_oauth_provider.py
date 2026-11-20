@@ -60,7 +60,7 @@ class PendingApproval:
 class LocalApprovalProvider(
     OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken, AccessToken]
 ):
-    def __init__(self, *, public_mcp_url: str, directory: Path):
+    def __init__(self, *, public_mcp_url: str, directory: Path, allow_write: bool = False):
         parsed = urlsplit(public_mcp_url)
         if (
             parsed.scheme != "https" or not parsed.hostname
@@ -68,6 +68,9 @@ class LocalApprovalProvider(
             or parsed.username or parsed.password
         ):
             raise ValueError("MCP_PUBLIC_URL must be an exact HTTPS URL ending /mcp.")
+        self.allowed_scopes = (
+            ["feishu:read", "feishu:write"] if allow_write else ["feishu:read"]
+        )
         self.public_mcp_url = public_mcp_url
         self.base_url = public_mcp_url[:-4]
         self.directory = directory
@@ -99,7 +102,7 @@ class LocalApprovalProvider(
             raise RegistrationError(error="invalid_client_metadata")
         # DCR clients may omit the optional scope metadata. Restrict every
         # registered client to the single read-only scope regardless.
-        client_info.scope = _SCOPE
+        client_info.scope = " ".join(self.allowed_scopes)
         self.clients[client_info.client_id] = client_info
 
     def _cleanup(self) -> None:
@@ -133,7 +136,12 @@ class LocalApprovalProvider(
             raise AuthorizeError(error="unauthorized_client")
         if params.resource != self.public_mcp_url:
             raise AuthorizeError(error="invalid_target")
-        if set(params.scopes or [_SCOPE]) != {_SCOPE}:
+        granted = params.scopes or self.allowed_scopes
+        if (
+            not set(granted).issubset(set(self.allowed_scopes))
+            or "feishu:read" not in granted
+            or len(granted) != len(set(granted))
+        ):
             raise AuthorizeError(error="invalid_scope")
         if not params.code_challenge or len(params.code_challenge) < 43:
             raise AuthorizeError(error="invalid_request")
@@ -158,7 +166,7 @@ class LocalApprovalProvider(
             "client_id": approval.client_id,
             "redirect_uri": str(params.redirect_uri),
             "resource": params.resource,
-            "scopes": params.scopes or [_SCOPE],
+            "scopes": granted,
         }
         # The local CLI needs no OAuth code, PKCE verifier, access or refresh token.
         path = self.directory / (ticket + ".pending")
@@ -187,7 +195,7 @@ class LocalApprovalProvider(
         self.codes[code] = AuthorizationCode(
             code=code,
             client_id=approval.client_id,
-            scopes=[_SCOPE],
+            scopes=params.scopes or self.allowed_scopes,
             expires_at=time.time() + 180,
             code_challenge=params.code_challenge,
             redirect_uri=params.redirect_uri,
@@ -212,7 +220,11 @@ class LocalApprovalProvider(
         return code
 
     def _issue(self, client_id: str, scopes: list[str], resource: str) -> OAuthToken:
-        if resource != self.public_mcp_url or scopes != [_SCOPE]:
+        if (
+            resource != self.public_mcp_url
+            or "feishu:read" not in scopes
+            or not set(scopes).issubset(set(self.allowed_scopes))
+        ):
             raise TokenError(error="invalid_target")
         access = secrets.token_urlsafe(48)
         refresh = secrets.token_urlsafe(48)
@@ -272,9 +284,13 @@ class LocalApprovalProvider(
         if item.expires_at is not None and item.expires_at <= int(time.time()):
             raise TokenError(error="invalid_grant")
         scope = scopes or item.scopes
-        if set(scope) != {_SCOPE}:
+        if (
+            "feishu:read" not in scope
+            or not set(scope).issubset(set(item.scopes))
+            or not set(scope).issubset(set(self.allowed_scopes))
+        ):
             raise TokenError(error="invalid_scope")
-        return self._issue(item.client_id, [_SCOPE], item.resource or "")
+        return self._issue(item.client_id, list(scope), item.resource or "")
 
     async def load_access_token(self, token: str) -> AccessToken | None:
         self._cleanup()
