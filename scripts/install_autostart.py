@@ -13,7 +13,7 @@ from scripts.install_service_controls import (
     _windows_shell, _write_shortcut, ensure_app_icon, install_shortcuts,
 )
 
-STARTUP_NAME = "飞书 MCP 后台服务.lnk"
+STARTUP_NAME = "Feishu MCP Service.lnk"
 LEGACY_STARTUP_NAME = "Feishu-MCP-Bridge.cmd"
 SIGNATURE = "-m scripts.autostart_services"
 
