@@ -145,7 +145,7 @@ python -m pytest -q tests
 
 填写本机 `MCP_PUBLIC_URL=https://你的固定ngrok域名/mcp`，将 ngrok 转发到端口 8000，运行 `python -m scripts.selfhosted_mcp`，然后通过 ChatGPT 插件 OAuth 连接。首次授权必须在本机运行 `python -m scripts.approve_mcp_login` 并输入 `APPROVE`。
 
-这是开发验证方案，OAuth 授权状态只在内存中，重启后需重新连接。绝不使用匿名 Cloudflare/ngrok MCP 转发读取真实飞书文档。
+这是单用户开发部署方案：ChatGPT MCP 客户端注册和未过期授权使用 Windows 凭据管理器密钥加密保存到 `.secrets/mcp_oauth.sqlite3`，正常重启可恢复连接；临时审批和授权码不会持久化。首次切换到持久化实现仍可能需要重新完成一次 MCP 授权。可用 `python -m scripts.check_mcp_oauth_state` 在本机查看安全的客户端/授权数量。绝不使用匿名 Cloudflare/ngrok MCP 转发读取真实飞书文档。
 
 
 ## 当前优先级：飞书文档写入联调
