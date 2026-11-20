@@ -12,8 +12,8 @@ from mcp.server.mcpserver import MCPServer
 from bridge.config import load_config
 from bridge.feishu import FeishuError
 from bridge.mcp_auth import MCPAuthConfig, RestrictedJWTVerifier
-from bridge.registered_tools import install_read_tools
-from bridge.user_reader import make_reader
+from bridge.mcp_tools_full import install_document_tools
+from bridge.doc_operations import make_service
 
 
 def build_server():
@@ -34,7 +34,7 @@ def build_server():
             validate_token_resource=True,
         ),
     )
-    install_read_tools(mcp, make_reader(config), require_http_auth=True)
+    install_document_tools(mcp, make_service(config), require_http_auth=True)
     return mcp, config
 
 
