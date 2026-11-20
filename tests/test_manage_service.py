@@ -90,31 +90,144 @@ def test_supervisor_rejects_stale_or_wrong_nonce(tmp_path, monkeypatch):
     assert not path.exists()
 
 
-def test_desktop_installer_creates_only_one_gui_entry(tmp_path):
-    python = tmp_path / "python.exe"
-    python.write_bytes(b"")
-    (tmp_path / "pythonw.exe").write_bytes(b"")
-    output = tmp_path / "desktop"
-    links = install_shortcuts(python=python, destination=output)
-    assert len(links) == 1
-    assert links[0].name == "Feishu-MCP-管理界面.cmd"
-    launcher = links[0].read_text(encoding="utf-8")
-    assert "scripts.feishu_mcp_gui" in launcher
-    assert "pythonw.exe" in launcher
-    assert "taskkill" not in launcher.lower()
-    assert list(output.glob("*.cmd")) == links
+class FakeShortcut:
+    def __init__(self, parent, path):
+        self.parent = parent
+        self.path = path
+        values = parent.saved.get(path, {})
+        self.TargetPath = values.get("target", "")
+        self.Arguments = values.get("arguments", "")
+        self.WorkingDirectory = values.get("cwd", "")
+        self.IconLocation = values.get("icon", "")
+        self.Description = ""
+        self.WindowStyle = 1
+
+    def Save(self):
+        self.parent.saved[self.path] = {
+            "target": self.TargetPath,
+            "arguments": self.Arguments,
+            "cwd": self.WorkingDirectory,
+            "icon": self.IconLocation,
+        }
+        path = Path(self.path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"test shortcut")
 
 
-def test_desktop_installer_only_removes_recognized_legacy_shortcuts(tmp_path):
-    python = tmp_path / "python.exe"
-    python.write_bytes(b"")
-    (tmp_path / "pythonw.exe").write_bytes(b"")
+class FakeShell:
+    def __init__(self, desktop=None, programs=None, startup=None):
+        self.saved = {}
+        self.paths = {"Desktop": desktop, "Programs": programs, "Startup": startup}
+
+    def CreateShortcut(self, path):
+        return FakeShortcut(self, path)
+
+    def SpecialFolders(self, name):
+        return str(self.paths[name])
+
+
+def _fake_app_shortcuts(tmp_path, monkeypatch):
+    from scripts import install_service_controls as app
     desktop = tmp_path / "desktop"
+    startmenu = tmp_path / "startmenu"
+    startup = tmp_path / "startup"
+    shell = FakeShell(desktop, startmenu, startup)
+    monkeypatch.setattr(app, "_windows_shell", lambda: shell)
+    monkeypatch.setattr(
+        app, "ensure_app_icon",
+        lambda directory=None: app_icon(tmp_path),
+    )
+    python = tmp_path / "python.exe"
+    python.write_bytes(b"")
+    (tmp_path / "pythonw.exe").write_bytes(b"")
+    return app, shell, python, desktop, startmenu, startup
+
+
+def app_icon(tmp_path):
+    from scripts.install_service_controls import ensure_app_icon
+    return ensure_app_icon(tmp_path / "app_data")
+
+
+def test_native_app_shortcut_is_lnk_without_command_window(tmp_path, monkeypatch):
+    app, shell, python, desktop, _, _ = _fake_app_shortcuts(tmp_path, monkeypatch)
+    result = app.install_shortcuts(python=python, destination=desktop)
+    assert len(result) == 1
+    assert result[0].name == "飞书 MCP.lnk"
+    assert result[0].exists()
+    saved = shell.saved[str(result[0])]
+    assert saved["arguments"] == "-m scripts.feishu_mcp_gui"
+    assert saved["target"].endswith("pythonw.exe")
+    assert saved["cwd"] == str(app.ROOT)
+    assert saved["icon"].endswith("FeishuMCP.ico,0")
+    assert list(desktop.glob("*.cmd")) == []
+
+
+def test_native_app_has_desktop_and_start_menu_entries(tmp_path, monkeypatch):
+    app, shell, python, desktop, startmenu, _ = _fake_app_shortcuts(tmp_path, monkeypatch)
+    paths = app.install_shortcuts(python=python)
+    assert len(paths) == 2
+    assert paths == [desktop / "飞书 MCP.lnk", startmenu / "飞书 MCP.lnk"]
+    assert all(path.is_file() for path in paths)
+
+
+def test_app_shortcut_refuses_foreign_same_named_lnk(tmp_path, monkeypatch):
+    app, shell, python, desktop, _, _ = _fake_app_shortcuts(tmp_path, monkeypatch)
+    desktop.mkdir()
+    foreign = desktop / "飞书 MCP.lnk"
+    foreign.write_bytes(b"other user's shortcut")
+    shell.saved[str(foreign)] = {
+        "target": str(tmp_path / "other.exe"),
+        "arguments": "-m unrelated",
+        "cwd": str(tmp_path),
+        "icon": "",
+    }
+    with pytest.raises(FileExistsError):
+        app.install_shortcuts(python=python, destination=desktop)
+    assert foreign.read_bytes() == b"other user's shortcut"
+
+
+def test_app_cleanup_removes_only_recognized_legacy_cmds(tmp_path, monkeypatch):
+    app, shell, python, desktop, _, _ = _fake_app_shortcuts(tmp_path, monkeypatch)
     desktop.mkdir()
     known = desktop / "Start-Feishu-MCP.cmd"
-    known.write_text('"C:\\Python\\python.exe" -m scripts.manage_service start\\n', encoding="utf-8")
+    known.write_text(
+        f'@echo off\\ncd /d "{app.ROOT}"\\n"{python}" -m scripts.manage_service start\\n',
+        encoding="utf-8"
+    )
+    prior_gui = desktop / "Feishu-MCP-管理界面.cmd"
+    prior_gui.write_text(
+        f'@echo off\\ncd /d "{app.ROOT}"\\nstart "" pythonw -m scripts.feishu_mcp_gui\\n',
+        encoding="utf-8"
+    )
     foreign = desktop / "Stop-Feishu-MCP.cmd"
-    foreign.write_text("This is a personal file, do not remove", encoding="utf-8")
-    install_shortcuts(python=python, destination=desktop)
+    foreign.write_text("personal launcher", encoding="utf-8")
+    app.install_shortcuts(python=python)
     assert not known.exists()
+    assert not prior_gui.exists()
     assert foreign.exists()
+
+
+def test_native_app_icon_is_valid_and_stable(tmp_path):
+    from scripts.install_service_controls import ensure_app_icon
+    path = ensure_app_icon(tmp_path / "app")
+    raw = path.read_bytes()
+    assert raw[:4] == bytes.fromhex("00000100")
+    assert b"\\x89PNG\\r\\n\\x1a\\n" in raw
+    assert ensure_app_icon(tmp_path / "app").read_bytes() == raw
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Native COM shortcut API is Windows-only")
+def test_real_windows_shortcut_roundtrip(tmp_path):
+    from scripts import install_service_controls as app
+    shell = app._windows_shell()
+    python = tmp_path / "python.exe"
+    python.write_bytes(b"")
+    (tmp_path / "pythonw.exe").write_bytes(b"")
+    target = tmp_path / "shortcut" / "飞书 MCP.lnk"
+    app._write_shortcut(shell=shell, target=target,
+                        pythonw=tmp_path / "pythonw.exe",
+                        icon=app.ensure_app_icon(tmp_path / "icon"))
+    assert target.exists()
+    shortcut = shell.CreateShortcut(str(target))
+    assert shortcut.Arguments == "-m scripts.feishu_mcp_gui"
+    assert Path(shortcut.TargetPath).name.lower() == "pythonw.exe"
