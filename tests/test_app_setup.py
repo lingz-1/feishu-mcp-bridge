@@ -178,7 +178,8 @@ def test_event_receiver_requires_both_local_secrets(tmp_path, monkeypatch):
     values["FEISHU_EVENT_VERIFICATION_TOKEN"] = "example-only"
     assert app_setup.config_issues(values, require_ngrok=False) == []
     monkeypatch.setattr(app_setup, "load_dotenv", lambda *args, **kwargs: None)
-    app_setup.update_env(values, root=tmp_path)
+    # FEISHU_ENABLED is internal and must never be accepted from GUI input.
+    app_setup.update_env({k: v for k, v in values.items() if k != "FEISHU_ENABLED"}, root=tmp_path)
     cfg = app_setup.read_values(tmp_path)
     assert cfg["FEISHU_EVENT_RECEIVER_ENABLED"] == "true"
     assert cfg["FEISHU_EVENT_ENCRYPT_KEY"] == "example-only"
