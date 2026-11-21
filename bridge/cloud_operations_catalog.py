@@ -292,7 +292,7 @@ OPERATIONS += (
 
     # Sharing, comments and versioned document metadata.
     _o("docs_check_permission", "GET", "/drive/v1/permissions/{token}/members/auth",
-       "Check caller permission for a cloud document (pass type and perm query)",
+       "Check caller permission for a cloud document (pass type and action query)",
        "docs:permission.member:auth"),
     _o("docs_update_permission_member", "PUT", "/drive/v1/permissions/{token}/members/{member_id}",
        "Preview changing collaborator permissions", "docs:permission.member:update", "permissions"),
