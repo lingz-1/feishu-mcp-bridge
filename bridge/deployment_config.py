@@ -67,7 +67,8 @@ def _config_path(key: str, fallback: str = "") -> Path | None:
 
 
 def load_deployment_config(*, require_ngrok: bool = True) -> DeploymentConfig:
-    load_dotenv(ROOT / ".env")
+    # Saved local configuration must override stale inherited process values.
+    load_dotenv(ROOT / ".env", override=True)
     mcp = _port("MCP_PORT", 8000)
     callback = _port("FEISHU_OAUTH_CALLBACK_PORT", 8567)
     if mcp == callback:

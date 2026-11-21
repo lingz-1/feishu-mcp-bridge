@@ -149,7 +149,11 @@ def start(*, root: Path = ROOT) -> None:
 
 
 def restart(*, root: Path = ROOT) -> None:
-    stop(root=root)
+    stopped = stop(root=root)
+    # Wait briefly after the old supervisor has reaped its owned ngrok child.
+    # The remote endpoint may need a moment to become available again.
+    if stopped:
+        time.sleep(2)
     # The old supervisor's finally block must release its singleton lock.
     start(root=root)
 

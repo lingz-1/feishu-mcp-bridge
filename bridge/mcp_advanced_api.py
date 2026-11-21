@@ -38,6 +38,38 @@ _MAX_REQUEST = 50000
 def _enabled(key: str) -> bool:
     return os.getenv(key, "false").strip().lower() == "true"
 
+def _config_alignment() -> dict:
+    """Safe diagnostic: compare local config flags with effective process flags."""
+    from dotenv import dotenv_values
+    from .runtime_paths import ROOT
+    path = ROOT / ".env"
+    if not path.is_file():
+        return {"config_file_found": False, "configuration_out_of_sync": None}
+    try:
+        stored = dotenv_values(path)
+    except (OSError, UnicodeError, ValueError):
+        return {"config_file_found": True, "configuration_readable": False}
+    keys = ("FEISHU_ADVANCED_API_ENABLED", "FEISHU_ADVANCED_TENANT_ENABLED")
+    flags = {key: (stored.get(key) or "false").strip().lower() == "true"
+             for key in keys}
+    scopes = (stored.get("FEISHU_USER_SCOPES") or "").split()
+    out_of_sync = (
+        any(value != _enabled(key) for key, value in flags.items())
+        or scopes != os.getenv("FEISHU_USER_SCOPES", "").split()
+    )
+    return {
+        "config_file_found": True,
+        "configuration_readable": True,
+        "saved_advanced_enabled": flags["FEISHU_ADVANCED_API_ENABLED"],
+        "saved_tenant_enabled": flags["FEISHU_ADVANCED_TENANT_ENABLED"],
+        "saved_user_scope_count": len(scopes),
+        "configuration_out_of_sync": out_of_sync,
+        "action_if_out_of_sync": (
+            "Restart this MCP process or check that the right installation "
+            "and local Windows user were launched."
+        ) if out_of_sync else "",
+    }
+
 
 def validate_path(path: str) -> str:
     """Accept only documented Feishu cloud-document route families."""
@@ -292,6 +324,7 @@ def install_advanced_api_tools(mcp, service, *, require_http_auth: bool):
                 "api_families": sorted(_FAMILIES),
                 "user_scopes_requested_in_config":
                     os.getenv("FEISHU_USER_SCOPES", "").split(),
+                "config_alignment": _config_alignment(),
                 "note": (
                     "Configured scopes are not proof of an active user grant. "
                     "Use the GUI's Reauthorize Feishu action after changing scopes."
