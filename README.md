@@ -1,3 +1,22 @@
+## 扩展云文档 API（可选，用户明确启用）
+
+飞书应用后台开通的 Scope 不会自动变成 ChatGPT MCP 工具；也不等于已有用户 OAuth Token 已授权全部 Scope。
+
+新版 MCP 增加以下工具：
+
+- `feishu_api_capabilities`：查看扩展 API 本机开关和配置的用户 OAuth Scope。
+- `feishu_api_read`：以用户身份或额外允许的应用身份对云文档 OpenAPI **GET** 请求。
+- `feishu_api_preview_write`：预览对云文档的 POST/PUT/PATCH/DELETE 调用，**不立即执行**。
+- `feishu_api_execute_confirmed_write`：在用户针对该操作单独明确确认后，一次性执行预览操作。
+
+支持接口家族：`docx`、`docs`、`wiki`、`drive`、`sheets`、`bitable`、`slides`、`board`、`mindnote`、`space`、`ccm`。**这是文档 API 的受限通道，并非逐个 API 已验证的保证。** 操作还受真实用户或应用令牌权限以及资源 ACL 限制。工具只接收相对路径，不允许外部 URL。
+
+在 Windows GUI 的「配置 .env」中选择「允许 GPT 使用扩展云文档 API」，可选「填入完整权限」预设并执行「重新授权飞书」。新增用户 Scope 必须经过官方 OAuth 授权。应用身份访问需单独开启高级选项。
+
+**风险：** 扩展模式的访问范围比原知识库白名单更大，可能读写该用户可访问的其他云文档。应用身份授权的范围也可能不同。扩展模式默认关闭，建议只在个人可信环境启用，重要的共享、删除和权限变更必须在对话中独立确认，且按权限前先检查范围。所有写入可能有不确定结果，失败后不要自动重试。
+
+---
+
 # 推荐：飞书知识空间模式（无需文档 ID）
 
 已完成用户 OAuth 和测试文档读写后，**正式模式就是知识库读写一体**。
