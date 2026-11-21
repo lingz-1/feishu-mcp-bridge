@@ -94,6 +94,28 @@ def process_health(processes: dict, expected: dict, *, port_open: bool) -> tuple
         return "starting", "MCP 已就绪，正在启动 " + "、".join(missing) + "…"
     return "running", "MCP 与 ngrok 进程已运行；公网连接可在管理窗口单独检查。"
 
+def _stop_managed_children(processes: dict, *, timeout: float = 8.0) -> None:
+    """Stop and reap only subprocesses launched by this supervisor."""
+    running = [(name, p) for name, p in processes.items() if p.poll() is None]
+    running.sort(key=lambda pair: 0 if pair[0].startswith("ngrok_") else 1)
+    for name, p in running:
+        try:
+            p.terminate()
+        except (OSError, ProcessLookupError):
+            pass
+    for name, p in running:
+        try:
+            p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                p.kill()  # This exact supervisor-owned child, not every ngrok.exe.
+                p.wait(timeout=3)
+            except (OSError, subprocess.TimeoutExpired):
+                append_log_event(LOG_DIR / "supervisor.log", "supervisor",
+                                 f"Could not reap owned {name} (pid={p.pid})", pid=os.getpid())
+        except (OSError, ProcessLookupError):
+            pass
+
 def supervise():
     if os.name != "nt":
         raise RuntimeError("Windows login supervisor requires Windows.")
@@ -150,7 +172,7 @@ def supervise():
                 # an unknown program listening on the protected MCP port.
                 tunnel = processes.get("ngrok_mcp")
                 if tunnel is not None and tunnel.poll() is None:
-                    tunnel.terminate()
+                    _stop_managed_children({"ngrok_mcp": tunnel})
                 # Refresh the diagnostic while waiting: a single stale
                 # record previously turned into an endless GUI 'starting'.
                 _status(
@@ -179,7 +201,7 @@ def supervise():
             if not mcp_owned:
                 tunnel = processes.get("ngrok_mcp")
                 if tunnel is not None and tunnel.poll() is None:
-                    tunnel.terminate()
+                    _stop_managed_children({"ngrok_mcp": tunnel})
 
             for name, command in command_map.items():
                 current = processes.get(name)
@@ -253,9 +275,8 @@ def supervise():
             last_healthy_status = time.monotonic()
             time.sleep(5)
     finally:
-        for proc in processes.values():
-            if proc.poll() is None:
-                proc.terminate()
+        # Wait for owned ngrok processes to release their cloud endpoints.
+        _stop_managed_children(processes)
         # Give logger threads a chance to flush the last ngrok/MCP errors.
         for reader in log_threads.values():
             reader.join(timeout=2)
