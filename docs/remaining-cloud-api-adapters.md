@@ -4,7 +4,7 @@
 
 ## 已接入工具（代码级）
 
-- 具名 JSON API 共 **105** 个，其中本次新增 **48** 个（清单通过 `feishu_api_list_operations` 实时查看）。
+- 具名 JSON API 共 **103** 个，其中本次新增 **48** 个（清单通过 `feishu_api_list_operations` 实时查看）。
 - Wiki：创建/查询空间、节点查找/复制/移动、异步任务查询、现有文档纳入 Wiki、设置修改及成员增删（不提供官方未列出的成员更新/查询及设置读取接口）。
 - Base：应用/表/视图/字段/记录的更多读取与批量操作。
 - Sheets：工作表属性与结构批量更新。
@@ -46,6 +46,14 @@ Slides：`feishu_slides_create_presentation` 预览 → 用户确认 → `feishu
 - 新增非 JSON HTTP 错误诊断：仅返回 HTTP 状态码和经筛选的响应媒体类型，**绝不回显响应正文或授权信息**。
 - **未进行真实创建**：Base / Sheets / Slides 缺少现成可用的测试资源；对应创建接口已检查预览机制，但生成预览不等于远端执行。非 GET 实际执行必须逐项获得聊天中的额外明确同意。
 - 租户身份扩展仍禁用。事件接收器未启用，因此事件相关工具不视为真实成功。
+
+## 2026-11-21 Wiki 原生 Base / Sheets 实测补充
+
+- 真实通过 Wiki API 在允许的知识空间内分别创建了 bitable、sheet 类型页面，并从 Wiki 树读回对应 obj_token。
+- Base 实测成功：应用元数据、数据表列表、字段列表、视图列表、单个视图、记录列表、单个记录、文档权限。
+- Sheets 实测成功：工作簿元数据、工作表列表、单表属性、单元格范围 A1:C5 读取、文档权限。
+- Base 两条具名 GET 路由返回 HTTP 404 并查无官方对应接口，因此删除了 feishu_base_get_table 和 feishu_base_get_field。真实元数据可通过已验证的 feishu_base_list_tables、feishu_base_list_fields 根据 ID 过滤。
+- 真正向 Base 写记录、向 Sheets 写单元格仍等待用户对具体写入请求的额外确认。预览成功不等于写入成功。
 
 ## 实机验证建议
 

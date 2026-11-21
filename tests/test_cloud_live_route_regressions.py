@@ -16,7 +16,11 @@ from bridge.mcp_advanced_api import AdvancedDocumentAPI
 
 def test_confirmed_get_routes_replace_nonexistent_endpoints():
     registry = {op.name: op for op in OPERATIONS}
-    assert len(registry) == len(OPERATIONS) >= 105
+    assert len(registry) == len(OPERATIONS) >= 103
+    assert "base_get_table" not in registry
+    assert "base_get_field" not in registry
+    assert "base_list_tables" in registry
+    assert "base_list_fields" in registry
     assert "base_list_apps" not in registry
     assert "docs_get_permission_member" not in registry
     assert "docs_list_comment_subscriptions" not in registry
