@@ -177,9 +177,9 @@ OPERATIONS = (
        "/drive/v1/files/{file_token}/subscriptions",
        "Preview subscription to comment notifications",
        "docs:document.subscription"),
-    _o("docs_list_comment_subscriptions", "GET",
-       "/drive/v1/files/{file_token}/subscriptions",
-       "List existing document comment subscriptions",
+    _o("docs_get_comment_subscription", "GET",
+       "/drive/v1/files/{file_token}/subscriptions/{subscription_id}",
+       "Read status of one document comment subscription by its ID",
        "docs:document.subscription:read"),
     # Whiteboard node API (no board-level API)
     _o("board_list_nodes", "GET", "/board/v1/whiteboards/{whiteboard_id}/nodes",
@@ -242,8 +242,8 @@ OPERATIONS += (
        "Preview removing a Wiki member", "wiki:member:update", "permissions"),
 
     # Base: additional table, view, field, record read/edit/bulk operations.
-    _o("base_list_apps", "GET", "/bitable/v1/apps",
-       "List accessible Base apps", "bitable:app:readonly"),
+    _o("base_update_app", "PUT", "/bitable/v1/apps/{app_token}",
+       "Preview updating Base app metadata by app token", "bitable:app"),
     _o("base_get_app", "GET", "/bitable/v1/apps/{app_token}",
        "Read Base app metadata", "bitable:app:readonly"),
     _o("base_get_table", "GET", "/bitable/v1/apps/{app_token}/tables/{table_id}",
@@ -291,8 +291,9 @@ OPERATIONS += (
        "Poll export ticket for a downloadable file_token", "drive:export:readonly"),
 
     # Sharing, comments and versioned document metadata.
-    _o("docs_get_permission_member", "GET", "/drive/v1/permissions/{token}/members/{member_id}",
-       "Read a document collaborator and role", "docs:permission.member:retrieve"),
+    _o("docs_check_permission", "GET", "/drive/v1/permissions/{token}/members/auth",
+       "Check caller permission for a cloud document (pass type and perm query)",
+       "docs:permission.member:auth"),
     _o("docs_update_permission_member", "PUT", "/drive/v1/permissions/{token}/members/{member_id}",
        "Preview changing collaborator permissions", "docs:permission.member:update", "permissions"),
     _o("docs_delete_permission_member", "DELETE", "/drive/v1/permissions/{token}/members/{member_id}",
