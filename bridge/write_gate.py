@@ -59,11 +59,9 @@ class WritePlanGate:
                 blocks = args["blocks"]
                 if not isinstance(blocks, list) or not 1 <= len(blocks) <= 30:
                     raise FeishuError("Only 1-30 blocks per append plan.")
-                from .doc_operations import block_content
+                from .doc_operations import block_spec_content
                 for item in blocks:
-                    if not isinstance(item, dict) or set(item) != {"kind", "text"}:
-                        raise FeishuError("Invalid block structure.")
-                    block_content(item["kind"], item["text"])
+                    block_spec_content(item)
             elif action == "replace_block":
                 validate_id(args["block_id"], "block ID")
                 validate_text(args["new_text"])
