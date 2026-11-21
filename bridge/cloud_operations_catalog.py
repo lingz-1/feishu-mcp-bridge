@@ -167,6 +167,20 @@ OPERATIONS = (
     _o("docs_delete_comment_reply", "DELETE",
        "/drive/v1/files/{file_token}/comments/{comment_id}/replies/{reply_id}",
        "Preview deleting a comment reply", "docs:document.comment:delete", "destructive"),
+    # Two Feishu document event/notification subscription mechanisms.
+    # Open Platform event callbacks must also be configured separately.
+    _o("docs_subscribe_file_events", "POST",
+       "/drive/v1/files/{file_token}/subscribe",
+       "Preview subscription to changes for an owned cloud document",
+       "docs:event:subscribe"),
+    _o("docs_create_comment_subscription", "POST",
+       "/drive/v1/files/{file_token}/subscriptions",
+       "Preview subscription to comment notifications",
+       "docs:document.subscription"),
+    _o("docs_list_comment_subscriptions", "GET",
+       "/drive/v1/files/{file_token}/subscriptions",
+       "List existing document comment subscriptions",
+       "docs:document.subscription:read"),
     # Whiteboard node API (no board-level API)
     _o("board_list_nodes", "GET", "/board/v1/whiteboards/{whiteboard_id}/nodes",
        "List whiteboard nodes", "board:whiteboard:node:read"),
