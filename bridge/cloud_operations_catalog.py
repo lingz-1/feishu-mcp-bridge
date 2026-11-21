@@ -192,10 +192,38 @@ OPERATIONS = (
 )
 
 
+# Additional confirmed Docx operations (structured reads and block mutations).
+OPERATIONS += (
+    _o("docx_get_raw_content", "GET", "/docx/v1/documents/{document_id}/raw_content",
+       "Read document plain-text content", "docx:document:readonly"),
+    _o("docx_list_child_blocks", "GET",
+       "/docx/v1/documents/{document_id}/blocks/{block_id}/children",
+       "List direct child blocks of one Docx block", "docx:document:readonly"),
+    _o("docx_create_descendant_blocks", "POST",
+       "/docx/v1/documents/{document_id}/blocks/{block_id}/descendant",
+       "Preview nested Docx block insertion", "docx:document:write_only"),
+    _o("docx_batch_update_blocks", "PATCH",
+       "/docx/v1/documents/{document_id}/blocks/batch_update",
+       "Preview updating a batch of Docx blocks", "docx:document:write_only"),
+    _o("docx_convert_blocks", "POST", "/docx/v1/documents/blocks/convert",
+       "Preview converting supported Markdown/HTML content to Docx blocks",
+       "docx:document.block:convert"),
+    _o("drive_copy_file_v1", "POST", "/drive/v1/files/{file_token}/copy",
+       "Preview copying a Drive file with current v1 API", "drive:drive"),
+    _o("drive_move_file", "POST", "/drive/v1/files/{file_token}/move",
+       "Preview moving a Drive file to another folder", "space:document:move"),
+    _o("drive_delete_file", "DELETE", "/drive/v1/files/{file_token}",
+       "Preview deleting a Drive file or folder", "space:document:delete", "destructive"),
+)
+
 # Additional documented JSON cloud-document endpoints.  These are named routes,
 # not a guarantee of a granted scope, nor a substitute for real endpoint tests.
 OPERATIONS += (
     # Wiki: node lookup, moves/copies, space settings and member lifecycle.
+    _o("wiki_create_space", "POST", "/wiki/v2/spaces",
+       "Preview creating a new Wiki space", "wiki:wiki", "permissions"),
+    _o("wiki_get_task", "GET", "/wiki/v2/tasks/{task_id}",
+       "Poll Wiki asynchronous node/space task", "wiki:node:read"),
     _o("wiki_get_space", "GET", "/wiki/v2/spaces/{space_id}",
        "Read Wiki space metadata", "wiki:space:retrieve"),
     _o("wiki_get_node", "GET", "/wiki/v2/spaces/get_node",
@@ -208,14 +236,8 @@ OPERATIONS += (
        "Preview copying a Wiki node", "wiki:node:copy"),
     _o("wiki_import_existing_docs", "POST", "/wiki/v2/spaces/{space_id}/nodes/move_docs_to_wiki",
        "Preview adding existing Drive documents to Wiki", "wiki:node:create"),
-    _o("wiki_get_setting", "GET", "/wiki/v2/spaces/{space_id}/setting",
-       "Read Wiki space settings", "wiki:setting:read"),
     _o("wiki_update_setting", "PUT", "/wiki/v2/spaces/{space_id}/setting",
        "Preview editing Wiki space settings", "wiki:setting:write_only", "permissions"),
-    _o("wiki_get_member", "GET", "/wiki/v2/spaces/{space_id}/members/{member_id}",
-       "Read Wiki member information", "wiki:member:retrieve"),
-    _o("wiki_update_member", "PUT", "/wiki/v2/spaces/{space_id}/members/{member_id}",
-       "Preview changing Wiki space member role", "wiki:member:update", "permissions"),
     _o("wiki_delete_member", "DELETE", "/wiki/v2/spaces/{space_id}/members/{member_id}",
        "Preview removing a Wiki member", "wiki:member:update", "permissions"),
 
