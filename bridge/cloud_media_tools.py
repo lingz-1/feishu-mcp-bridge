@@ -58,13 +58,14 @@ class CloudMediaTransfers:
                  extra: str = "") -> dict:
         _require_enabled()
         token = _safe_token(file_token, "media or file token")
-        if resource not in ("media", "file"):
-            raise FeishuError("resource must be media or file.")
+        if resource not in ("media", "file", "export"):
+            raise FeishuError("resource must be media, file or export.")
         if not isinstance(extra, str) or len(extra) > 2000:
             raise FeishuError("Invalid media access extras.")
         if extra and resource != "media":
             raise FeishuError("The extra query field is only supported for media.")
         path = (f"/drive/v1/medias/{token}/download" if resource == "media"
+                else f"/drive/v1/export_tasks/file/{token}/download" if resource == "export"
                 else f"/drive/v1/files/{token}/download")
         params = validate_params({"extra": extra}) if extra else {}
         auth = self._user_token()
@@ -108,8 +109,12 @@ class CloudMediaTransfers:
 
     def preview_upload(self, *, filename: str, parent_type: str,
                        parent_node: str, base64_data: str,
-                       owner: str) -> dict:
+                       owner: str, resource: str = "media") -> dict:
         _require_enabled(writing=True)
+        if resource not in ("media", "file"):
+            raise FeishuError("Upload resource must be media or file.")
+        if resource == "file" and parent_type != "explorer":
+            raise FeishuError("Drive file uploads require parent_type=explorer.")
         if not isinstance(owner, str) or not owner:
             raise FeishuError("Authenticated owner is required.")
         if not isinstance(filename, str) or not _NAME.fullmatch(filename):
@@ -127,7 +132,7 @@ class CloudMediaTransfers:
             raise FeishuError("Upload must contain 1-2MB of raw file data.")
         plan_id = secrets.token_urlsafe(32)
         record = {
-            "owner": owner, "filename": filename, "parent_type": parent_type,
+            "owner": owner, "filename": filename, "resource": resource, "parent_type": parent_type,
             "parent_node": parent_node, "blob": raw,
             "created_at": time.time(), "expires": time.time() + _TTL,
         }
@@ -140,7 +145,7 @@ class CloudMediaTransfers:
         return {
             "status": "awaiting_explicit_chat_confirmation",
             "plan_id": plan_id,
-            "filename": filename, "parent_type": parent_type,
+            "filename": filename, "resource": resource, "parent_type": parent_type,
             "parent_node": parent_node, "size_bytes": len(raw),
             "sha256": hashlib.sha256(raw).hexdigest(),
             "expires_in_seconds": _TTL,
@@ -150,12 +155,15 @@ class CloudMediaTransfers:
             ),
         }
 
-    def execute_upload(self, plan_id: str, *, confirmed: bool, owner: str) -> dict:
+    def execute_upload(self, plan_id: str, *, confirmed: bool, owner: str,
+                       expected_resource: str | None = None) -> dict:
         if confirmed is not True or not isinstance(plan_id, str) or not owner:
             raise FeishuError("Separate upload confirmation is required.")
         with self._lock:
             record = self._pending.get(plan_id)
             if record is None or record["owner"] != owner:
+                raise FeishuError("No media upload plan for this client.")
+            if expected_resource and record["resource"] != expected_resource:
                 raise FeishuError("No media upload plan for this client.")
             if record["expires"] <= time.time():
                 self._pending.pop(plan_id, None)
@@ -165,7 +173,8 @@ class CloudMediaTransfers:
         token = self._user_token()
         try:
             response = self.service.client.http.post(
-                self.service.client.API_URL + "/drive/v1/medias/upload_all",
+                self.service.client.API_URL + ("/drive/v1/files/upload_all"
+                    if record["resource"] == "file" else "/drive/v1/medias/upload_all"),
                 headers={"Authorization": "Bearer " + token},
                 data={
                     "file_name": record["filename"],
@@ -199,6 +208,7 @@ class CloudMediaTransfers:
             "uploaded": True,
             "file_token": result.get("file_token", ""),
             "size_bytes": len(record["blob"]),
+            "resource": record["resource"],
         }
 
 
@@ -212,6 +222,7 @@ def install_media_tools(mcp, service, *, caller_identity, safe):
 
         resource=media: /drive/v1/medias/{token}/download
         resource=file: /drive/v1/files/{token}/download
+        resource=export: /drive/v1/export_tasks/file/{token}/download
         Extra is optional for secured Base attachments. No arbitrary URLs.
         """
         return safe(lambda: (
@@ -240,4 +251,43 @@ def install_media_tools(mcp, service, *, caller_identity, safe):
         """Execute a one-time media upload ONLY after separate user approval."""
         return safe(lambda: media.execute_upload(
             plan_id, confirmed=confirmed, owner=caller_identity(writing=True),
+            expected_resource="media",
+        ))
+
+
+    @mcp.tool()
+    def feishu_drive_download_export(file_token: str) -> dict:
+        """Download small completed Drive export as base64 (up to 512 KB).
+
+        First create an export ticket with feishu_drive_create_export_task,
+        poll via feishu_drive_get_export_task, then provide its file_token.
+        Larger exports must use an external streaming download client.
+        """
+        return safe(lambda: (
+            caller_identity(), media.download(file_token, resource="export")
+        )[1])
+
+    @mcp.tool()
+    def feishu_drive_preview_file_upload(
+        filename: str, parent_folder_token: str, base64_data: str
+    ) -> dict:
+        """Preview a small Drive file upload (<2 MB) under an authorized folder.
+
+        Uses /drive/v1/files/upload_all with parent_type=explorer.
+        Does not upload during preview; no filesystem path is accepted.
+        """
+        return safe(lambda: media.preview_upload(
+            filename=filename, parent_type="explorer",
+            parent_node=parent_folder_token, base64_data=base64_data,
+            owner=caller_identity(writing=True), resource="file",
+        ))
+
+    @mcp.tool()
+    def feishu_drive_execute_confirmed_file_upload(
+        plan_id: str, confirmed: bool = False
+    ) -> dict:
+        """Execute a single-use Drive-file upload plan after a NEW approval."""
+        return safe(lambda: media.execute_upload(
+            plan_id, confirmed=confirmed,
+            owner=caller_identity(writing=True), expected_resource="file",
         ))
