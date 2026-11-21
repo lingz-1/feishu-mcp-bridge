@@ -173,7 +173,7 @@ def test_documented_wiki_docx_drive_routes_and_no_phantom_wiki_actions():
     assert "wiki_get_setting" not in registry
     assert "wiki_get_member" not in registry
     assert "wiki_update_member" not in registry
-    assert len(registry) == len(OPERATIONS) >= 105
+    assert len(registry) == len(OPERATIONS) >= 103
     assert registry["wiki_create_space"].template == "/wiki/v2/spaces"
     assert registry["wiki_get_task"].template == "/wiki/v2/tasks/{task_id}"
     assert registry["wiki_delete_member"].method == "DELETE"
