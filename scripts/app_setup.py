@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from dotenv import dotenv_values, load_dotenv
 
 from bridge.runtime_paths import ROOT
+from bridge.cloud_scope_profiles import full_document_user_scopes
 
 FIELDS = (
     ("FEISHU_APP_ID", "飞书应用 ID", False),
@@ -25,6 +26,7 @@ FIELDS = (
     ("NGROK_MCP_CONFIG", "MCP 域名对应的 ngrok 配置文件（必填）", False),
     ("NGROK_FEISHU_CONFIG", "飞书回调域名对应的 ngrok 配置文件（按需）", False),
     ("FEISHU_USER_OAUTH_MODE", "飞书 OAuth 授权模式（可选）", False),
+    ("FEISHU_USER_SCOPES", "飞书用户 OAuth Scope（修改后需重新授权）", False),
 )
 
 DEFAULTS = {
@@ -36,6 +38,8 @@ DEFAULTS = {
     "FEISHU_OAUTH_CALLBACK_PORT": "8765",
     "FEISHU_CALLBACK_TUNNEL_ALWAYS_ON": "false",
     "FEISHU_USER_OAUTH_MODE": "pkce_s256",
+    "FEISHU_ADVANCED_API_ENABLED": "false",
+    "FEISHU_ADVANCED_TENANT_ENABLED": "false",
 }
 
 
@@ -85,6 +89,19 @@ def config_issues(values: dict[str, str], *, require_ngrok: bool = True) -> list
     oauth_mode = values.get("FEISHU_USER_OAUTH_MODE", "pkce_s256").strip().lower()
     if oauth_mode not in ("pkce_s256", "confidential_no_pkce"):
         issues.append("飞书 OAuth 模式无效：请使用 PKCE S256 或机密客户端（无 PKCE）。")
+    for flag in ("FEISHU_ADVANCED_API_ENABLED", "FEISHU_ADVANCED_TENANT_ENABLED"):
+        if values.get(flag, "false").lower() not in ("true", "false"):
+            issues.append(f"{flag} 必须是 true/false。")
+    if (values.get("FEISHU_ADVANCED_TENANT_ENABLED", "false").lower() == "true"
+            and values.get("FEISHU_ADVANCED_API_ENABLED", "false").lower() != "true"):
+        issues.append("启用应用身份扩展 API 前，必须先启用扩展 API。")
+    user_scopes = values.get("FEISHU_USER_SCOPES", DEFAULTS["FEISHU_USER_SCOPES"]).split()
+    if not user_scopes or len(user_scopes) != len(set(user_scopes)) or any(
+        not re.fullmatch(r"[A-Za-z0-9:._-]+", scope) for scope in user_scopes
+    ):
+        issues.append("飞书用户 Scope 列表不能为空、重复或包含无效字符。")
+    if "offline_access" not in user_scopes:
+        issues.append("用户 OAuth Scope 应包含 offline_access 以支持自动刷新。")
     callback_setting = values.get("FEISHU_CALLBACK_TUNNEL_ALWAYS_ON", "false").lower()
     if callback_setting not in ("true", "false"):
         issues.append("飞书回调隧道开关只能设为 true 或 false。")
@@ -116,7 +133,10 @@ def config_issues(values: dict[str, str], *, require_ngrok: bool = True) -> list
 
 def update_env(values: dict[str, str], *, root: Path = ROOT) -> Path:
     """Preserve unrelated keys/comments. Reject duplicate keys and malformed input."""
-    allowed = {f[0] for f in FIELDS} | {"FEISHU_CALLBACK_TUNNEL_ALWAYS_ON"}
+    allowed = {f[0] for f in FIELDS} | {
+        "FEISHU_CALLBACK_TUNNEL_ALWAYS_ON",
+        "FEISHU_ADVANCED_API_ENABLED", "FEISHU_ADVANCED_TENANT_ENABLED",
+    }
     if not set(values).issubset(allowed):
         raise ValueError("Unsupported configuration field.")
     for key, val in values.items():
@@ -268,8 +288,23 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
             entry = tk.Entry(body, font=("Microsoft YaHei UI", 10),
                              show="*" if secret else "", relief="solid", bd=1)
             entry.grid(row=i * 2 + 1, column=0, sticky="ew", pady=(1, 5), ipady=5)
-            entry.insert(0, current.get(key, ""))
+            entry.insert(0, current.get(key, DEFAULTS.get(key, "")))
         entries[key] = entry
+        if key == "FEISHU_USER_SCOPES":
+            def fill_user_scopes(target=entry):
+                if messagebox.askyesno(
+                    "使用完整云文档用户权限",
+                    "将填写所列全部用户身份云文档 Scope（包含共享、删除和权限管理）。\n"
+                    "确认这些权限都已在飞书开放平台发布，并且只在你自己的"
+                    "可信 MCP 服务器上开启。保存后需重新授权飞书。\n\n继续吗？",
+                    parent=win,
+                ):
+                    target.delete(0, "end")
+                    target.insert(0, full_document_user_scopes())
+            tk.Button(
+                body, text="填入完整权限", command=fill_user_scopes,
+                font=("Microsoft YaHei UI", 9),
+            ).grid(row=i * 2 + 1, column=1, padx=7, sticky="ew")
         if key in browse_keys:
             kinds = (("ngrok.exe", "ngrok.exe"), ("所有文件", "*.*")) if key == "NGROK_EXECUTABLE" else (
                 ("ngrok 配置", "*.yml *.yaml"), ("所有文件", "*.*")
@@ -297,17 +332,49 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
         activebackground="#f7fafc", font=("Microsoft YaHei UI", 10),
         selectcolor="#f7fafc", anchor="w",
     ).grid(row=len(FIELDS) * 2 + 1, column=0, columnspan=2, sticky="w", pady=(12, 5))
+    advanced_var = tk.BooleanVar(
+        value=current.get("FEISHU_ADVANCED_API_ENABLED", "false").lower() == "true"
+    )
+    tenant_var = tk.BooleanVar(
+        value=current.get("FEISHU_ADVANCED_TENANT_ENABLED", "false").lower() == "true"
+    )
+    tk.Checkbutton(
+        body, text="允许 GPT 使用扩展云文档 API（可访问已获授权的云文档资源）",
+        variable=advanced_var, bg="#f7fafc", fg="#1e293b",
+        activebackground="#f7fafc", font=("Microsoft YaHei UI", 10),
+        selectcolor="#f7fafc", anchor="w",
+    ).grid(row=len(FIELDS) * 2 + 2, column=0, columnspan=2, sticky="w", pady=(4, 4))
+    tk.Checkbutton(
+        body, text="高级选项：允许应用身份 tenant Token 访问扩展 API（范围可能更广）",
+        variable=tenant_var, bg="#f7fafc", fg="#1e293b",
+        activebackground="#f7fafc", font=("Microsoft YaHei UI", 10),
+        selectcolor="#f7fafc", anchor="w",
+    ).grid(row=len(FIELDS) * 2 + 3, column=0, columnspan=2, sticky="w", pady=(4, 4))
+    tk.Label(
+        body, text="扩展 API 默认关闭。开启后 GPT 可按已获授权的"
+             "用户或应用身份 API 权限访问更广的云文档资源；"
+             "所有非 GET 请求必须在对话中单独预览并确认。"
+             "请勿在不可信的多人环境中开启。",
+        bg="#f7fafc", fg="#945428", font=("Microsoft YaHei UI", 9),
+        wraplength=620, justify="left",
+    ).grid(row=len(FIELDS) * 2 + 4, column=0, columnspan=2, sticky="w", pady=(4, 9))
     tk.Label(
         body, bg="#f7fafc", fg="#475569", justify="left",
         text="两份配置文件可以对应不同的 ngrok 账号。"
              "MCP 配置必须填写；飞书回调隧道无需日常常驻，可按需启用。",
         font=("Microsoft YaHei UI", 9), wraplength=620,
-    ).grid(row=len(FIELDS) * 2 + 2, column=0, columnspan=2, sticky="w", pady=(3, 14))
+    ).grid(row=len(FIELDS) * 2 + 5, column=0, columnspan=2, sticky="w", pady=(3, 14))
 
     def save():
         data = {k: entry.get().strip() for k, entry in entries.items()}
         data["FEISHU_CALLBACK_TUNNEL_ALWAYS_ON"] = (
             "true" if callback_var.get() else "false"
+        )
+        data["FEISHU_ADVANCED_API_ENABLED"] = (
+            "true" if advanced_var.get() else "false"
+        )
+        data["FEISHU_ADVANCED_TENANT_ENABLED"] = (
+            "true" if tenant_var.get() else "false"
         )
         try:
             problems = config_issues({**read_values(), **data, "FEISHU_ENABLED": "true"})
@@ -326,7 +393,12 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
                 ):
                     return
             update_env(data)
-            messagebox.showinfo("配置完成", "配置已保存在本机，可以启动服务。", parent=win)
+            messagebox.showinfo(
+                "配置完成",
+                "配置已保存在本机。若修改用户 OAuth Scope，请点击「重新授权飞书」"
+                "使新增权限生效；MCP 工具变更需重启服务并刷新 ChatGPT 插件。",
+                parent=win,
+            )
             win.destroy()
             on_saved()
         except (OSError, ValueError) as exc:
