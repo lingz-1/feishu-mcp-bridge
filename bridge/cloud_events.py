@@ -14,7 +14,6 @@ import hashlib
 import hmac
 import json
 import os
-import secrets
 import time
 from collections import deque
 from threading import Lock
@@ -158,3 +157,6 @@ class FeishuEventReceiver:
             "callback_path": "/feishu/events",
             "no_automatic_writes": True,
         }
+
+# One in-memory receiver is shared by HTTP callback and authenticated MCP tools.
+RECEIVER = FeishuEventReceiver()
