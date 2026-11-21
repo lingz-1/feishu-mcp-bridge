@@ -166,3 +166,22 @@ def test_drive_file_upload_rejects_wrong_parent_and_unsafe_data(monkeypatch):
             filename="../passwords", parent_type="explorer", parent_node="TOKEN",
             base64_data="eA==", owner="alice", resource="file",
         )
+
+
+def test_documented_wiki_docx_drive_routes_and_no_phantom_wiki_actions():
+    registry = {op.name: op for op in OPERATIONS}
+    assert "wiki_get_setting" not in registry
+    assert "wiki_get_member" not in registry
+    assert "wiki_update_member" not in registry
+    assert len(registry) == len(OPERATIONS) >= 105
+    assert registry["wiki_create_space"].template == "/wiki/v2/spaces"
+    assert registry["wiki_get_task"].template == "/wiki/v2/tasks/{task_id}"
+    assert registry["wiki_delete_member"].method == "DELETE"
+    assert registry["docx_get_raw_content"].method == "GET"
+    assert registry["docx_list_child_blocks"].method == "GET"
+    assert registry["docx_create_descendant_blocks"].method == "POST"
+    assert registry["docx_batch_update_blocks"].method == "PATCH"
+    assert registry["docx_convert_blocks"].template == "/docx/v1/documents/blocks/convert"
+    assert registry["drive_copy_file_v1"].template == "/drive/v1/files/{file_token}/copy"
+    assert registry["drive_move_file"].template == "/drive/v1/files/{file_token}/move"
+    assert registry["drive_delete_file"].risk == "destructive"
