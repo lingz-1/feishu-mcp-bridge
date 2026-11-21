@@ -20,13 +20,15 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, RedirectResponse, PlainTextResponse
+from starlette.responses import HTMLResponse, RedirectResponse, PlainTextResponse, JSONResponse
 
 from bridge.config import load_config
 from bridge.runtime_paths import ROOT
 from bridge.local_oauth_provider import LocalApprovalProvider
 from bridge.mcp_workspace_tools import install_workspace_tools
 from bridge.doc_operations import make_service
+from bridge.cloud_events import RECEIVER, events_enabled
+from bridge.feishu import FeishuError
 
 
 def build_app():
@@ -58,6 +60,27 @@ def build_app():
         auth_server_provider=provider,
     )
     install_workspace_tools(mcp, make_service(config), require_http_auth=True)
+
+    if events_enabled():
+        @mcp.custom_route("/feishu/events", methods=["POST"])
+        async def receive_document_event(request: Request):
+            # A public endpoint, but NOT an anonymous one: Feishu's
+            # timestamped signature, encrypted event and replay nonce must
+            # all validate before accepting any data.
+            declared = request.headers.get("content-length", "")
+            if declared.isdecimal() and int(declared) > 128000:
+                return JSONResponse({"error": "request too large"}, status_code=413)
+            raw = await request.body()
+            if len(raw) > 128000:
+                return JSONResponse({"error": "request too large"}, status_code=413)
+            try:
+                result = RECEIVER.process(
+                    raw, {k.lower(): v for k, v in request.headers.items()}
+                )
+                return JSONResponse(result)
+            except FeishuError:
+                # Never echo the submitted event, key, token or signature.
+                return JSONResponse({"error": "event verification failed"}, status_code=403)
 
     @mcp.custom_route("/oauth/pending", methods=["GET"])
     async def pending(request: Request):
