@@ -26,7 +26,7 @@ from .feishu import FeishuError
 # Does not expose application management, chat, people, credentials or auth.
 _FAMILIES = frozenset({
     "docx", "docs", "drive", "wiki", "sheets", "bitable",
-    "slides", "board", "mindnote", "space", "ccm",
+    "slides", "slides_ai", "board", "mindnote", "space", "ccm",
 })
 _PATH_COMPONENT = re.compile(r"^[A-Za-z0-9_!:$.,@~()+-]{1,180}$")
 _QUERY_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,60}$")

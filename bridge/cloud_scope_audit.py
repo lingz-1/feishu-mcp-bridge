@@ -20,7 +20,18 @@ def scope_report() -> dict:
 
     entries = []
     for scope in CLOUD_DOC_USER_SCOPES:
-        if scope in tools_by_scope:
+        if scope in ("drive:file:upload", "drive:file:download",
+                     "docs:document.media:upload", "docs:document.media:download"):
+            status = "bounded_binary_tool"
+            note = "Named in-memory binary tools handle small files only; real provider test required."
+        elif scope in ("docs:document:import", "docs:document:export",
+                       "drive:export:readonly"):
+            status = "async_json_with_bounded_binary"
+            note = "Async tickets and small binary transfer are exposed; full large-file workflow remains unsupported."
+        elif scope.startswith("slides:"):
+            status = "slides_ai_json_unverified"
+            note = "Named slides_ai XML operations exist; screenshots and large XML may exceed JSON size limits."
+        elif scope in tools_by_scope:
             status = "named_json_tool"
             note = "Named tool is available; real Feishu API access remains unverified."
         elif scope.startswith(("mindnote:",)):

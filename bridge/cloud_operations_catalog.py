@@ -192,6 +192,111 @@ OPERATIONS = (
 )
 
 
+# Additional documented JSON cloud-document endpoints.  These are named routes,
+# not a guarantee of a granted scope, nor a substitute for real endpoint tests.
+OPERATIONS += (
+    # Wiki: node lookup, moves/copies, space settings and member lifecycle.
+    _o("wiki_get_space", "GET", "/wiki/v2/spaces/{space_id}",
+       "Read Wiki space metadata", "wiki:space:retrieve"),
+    _o("wiki_get_node", "GET", "/wiki/v2/spaces/get_node",
+       "Resolve a Wiki node by token (pass token in query)", "wiki:node:retrieve"),
+    _o("wiki_node_by_token", "GET", "/wiki/v2/spaces/node_by_token",
+       "Resolve a Wiki node and its document object token", "wiki:node:retrieve"),
+    _o("wiki_move_node", "POST", "/wiki/v2/spaces/{space_id}/nodes/{node_token}/move",
+       "Preview moving a Wiki node within a space", "wiki:node:move", "destructive"),
+    _o("wiki_copy_node", "POST", "/wiki/v2/spaces/{space_id}/nodes/{node_token}/copy",
+       "Preview copying a Wiki node", "wiki:node:copy"),
+    _o("wiki_import_existing_docs", "POST", "/wiki/v2/spaces/{space_id}/nodes/move_docs_to_wiki",
+       "Preview adding existing Drive documents to Wiki", "wiki:node:create"),
+    _o("wiki_get_setting", "GET", "/wiki/v2/spaces/{space_id}/setting",
+       "Read Wiki space settings", "wiki:setting:read"),
+    _o("wiki_update_setting", "PUT", "/wiki/v2/spaces/{space_id}/setting",
+       "Preview editing Wiki space settings", "wiki:setting:write_only", "permissions"),
+    _o("wiki_get_member", "GET", "/wiki/v2/spaces/{space_id}/members/{member_id}",
+       "Read Wiki member information", "wiki:member:retrieve"),
+    _o("wiki_update_member", "PUT", "/wiki/v2/spaces/{space_id}/members/{member_id}",
+       "Preview changing Wiki space member role", "wiki:member:update", "permissions"),
+    _o("wiki_delete_member", "DELETE", "/wiki/v2/spaces/{space_id}/members/{member_id}",
+       "Preview removing a Wiki member", "wiki:member:update", "permissions"),
+
+    # Base: additional table, view, field, record read/edit/bulk operations.
+    _o("base_list_apps", "GET", "/bitable/v1/apps",
+       "List accessible Base apps", "bitable:app:readonly"),
+    _o("base_get_app", "GET", "/bitable/v1/apps/{app_token}",
+       "Read Base app metadata", "bitable:app:readonly"),
+    _o("base_get_table", "GET", "/bitable/v1/apps/{app_token}/tables/{table_id}",
+       "Read Base table metadata", "bitable:app:readonly"),
+    _o("base_delete_table", "DELETE", "/bitable/v1/apps/{app_token}/tables/{table_id}",
+       "Preview permanently deleting a Base table", "bitable:app", "destructive"),
+    _o("base_create_view", "POST", "/bitable/v1/apps/{app_token}/tables/{table_id}/views",
+       "Preview creating a Base table view", "bitable:app"),
+    _o("base_get_view", "GET", "/bitable/v1/apps/{app_token}/tables/{table_id}/views/{view_id}",
+       "Read Base view configuration", "bitable:app:readonly"),
+    _o("base_update_view", "PATCH", "/bitable/v1/apps/{app_token}/tables/{table_id}/views/{view_id}",
+       "Preview updating Base view configuration", "bitable:app"),
+    _o("base_delete_view", "DELETE", "/bitable/v1/apps/{app_token}/tables/{table_id}/views/{view_id}",
+       "Preview removing a Base view", "bitable:app", "destructive"),
+    _o("base_get_field", "GET", "/bitable/v1/apps/{app_token}/tables/{table_id}/fields/{field_id}",
+       "Get Base field settings", "bitable:app:readonly"),
+    _o("base_get_record", "GET", "/bitable/v1/apps/{app_token}/tables/{table_id}/records/{record_id}",
+       "Read an individual Base record", "bitable:app:readonly"),
+    _o("base_search_records", "POST", "/bitable/v1/apps/{app_token}/tables/{table_id}/records/search",
+       "Preview Base record search POST (non-mutating endpoint)", "bitable:app:readonly"),
+    _o("base_batch_delete_records", "POST", "/bitable/v1/apps/{app_token}/tables/{table_id}/records/batch_delete",
+       "Preview deleting Base records in bulk", "bitable:app", "destructive"),
+
+    # Sheets: worksheet property and structural batch update.
+    _o("sheets_get_sheet", "GET", "/sheets/v3/spreadsheets/{spreadsheet_token}/sheets/{sheet_id}",
+       "Read one worksheet's properties", "sheets:spreadsheet:read"),
+    _o("sheets_batch_update_sheets", "POST",
+       "/sheets/v2/spreadsheets/{spreadsheet_token}/sheets_batch_update",
+       "Preview adding, renaming, resizing or deleting sheets", "sheets:spreadsheet:write_only", "destructive"),
+
+    # Drive: root files, creation, copy, async import and export (JSON stages).
+    _o("drive_list_files", "GET", "/drive/v1/files",
+       "List Drive files using folder_token, page_size and page_token query", "drive:drive:readonly"),
+    _o("drive_create_folder", "POST", "/drive/v1/files/create_folder",
+       "Preview creating a Drive folder under an authorized parent", "space:folder:create"),
+    _o("drive_copy_file", "POST", "/drive/explorer/v2/file/copy/files/{file_token}",
+       "Preview copying a Drive document into another folder", "drive:drive"),
+    _o("drive_create_import_task", "POST", "/drive/v1/import_tasks",
+       "Preview an asynchronous Drive import after uploading a source file", "docs:document:import"),
+    _o("drive_get_import_task", "GET", "/drive/v1/import_tasks/{ticket}",
+       "Poll one asynchronous import ticket", "docs:document:import"),
+    _o("drive_create_export_task", "POST", "/drive/v1/export_tasks",
+       "Preview creating an asynchronous document export", "docs:document:export"),
+    _o("drive_get_export_task", "GET", "/drive/v1/export_tasks/{ticket}",
+       "Poll export ticket for a downloadable file_token", "drive:export:readonly"),
+
+    # Sharing, comments and versioned document metadata.
+    _o("docs_get_permission_member", "GET", "/drive/v1/permissions/{token}/members/{member_id}",
+       "Read a document collaborator and role", "docs:permission.member:retrieve"),
+    _o("docs_update_permission_member", "PUT", "/drive/v1/permissions/{token}/members/{member_id}",
+       "Preview changing collaborator permissions", "docs:permission.member:update", "permissions"),
+    _o("docs_delete_permission_member", "DELETE", "/drive/v1/permissions/{token}/members/{member_id}",
+       "Preview revoking a collaborator's access", "docs:permission.member:delete", "permissions"),
+    _o("docs_update_comment", "PATCH", "/drive/v1/files/{file_token}/comments/{comment_id}",
+       "Preview editing document comment text or status", "docs:document.comment:update"),
+
+    # Newer presentation API is slides_ai/v1, not Google Slides or slides/v1.
+    # XML content goes through the same size-constrained JSON gateway.
+    _o("slides_create_presentation", "POST", "/slides_ai/v1/xml_presentations",
+       "Preview creating an XML presentation", "slides:presentation:create"),
+    _o("slides_get_presentation", "GET",
+       "/slides_ai/v1/xml_presentations/{xml_presentation_id}",
+       "Read XML presentation metadata and content", "slides:presentation:read"),
+    _o("slides_get_slide", "GET",
+       "/slides_ai/v1/xml_presentations/{xml_presentation_id}/slide",
+       "Read a presentation slide using slide_id or slide_number query", "slides:presentation:read"),
+    _o("slides_add_slide", "POST",
+       "/slides_ai/v1/xml_presentations/{xml_presentation_id}/slide",
+       "Preview appending a slide from XML", "slides:presentation:update"),
+    _o("slides_get_slide_images", "POST",
+       "/slides_ai/v1/xml_presentations/{xml_presentation_id}/slide_images",
+       "Preview rendering a slide image; large base64 output is subject to gateway limits", "slides:presentation:screenshot"),
+)
+
+
 def render_path(operation: Operation, identifiers: dict) -> str:
     if not isinstance(identifiers, dict):
         raise FeishuError("Resource identifiers must be a JSON object.")
