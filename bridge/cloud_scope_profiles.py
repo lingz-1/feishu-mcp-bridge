@@ -109,6 +109,19 @@ CLOUD_DOC_USER_SCOPES = (
     "wiki:wiki:readonly",
 )
 
+# Scopes present only in the supplied user-identity grant list.
+# Tenant access tokens are obtained from Feishu app credentials and cannot be
+# expanded by requesting these as user OAuth scopes.
+_USER_ONLY = frozenset({
+    "ccm:html:download", "ccm:html:publish",
+    "docs:permission.member:apply", "docs:permission.member:ask_owner",
+    "docs:secure_label:readonly", "docs:secure_label:write_only",
+    "drive:quota_detail:read_one", "offline_access",
+})
+CLOUD_DOC_TENANT_SCOPES = tuple(
+    scope for scope in CLOUD_DOC_USER_SCOPES if scope not in _USER_ONLY
+)
+
 # Keep the old trusted Wiki scope set as a quick fallback.
 BASIC_USER_SCOPES = ("docx:document", "wiki:wiki", "offline_access")
 
