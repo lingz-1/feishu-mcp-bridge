@@ -265,6 +265,17 @@ def install_advanced_api_tools(mcp, service, *, require_http_auth: bool):
         )[1])
 
     @mcp.tool()
+    def feishu_event_recent(limit: int = 20) -> dict:
+        """Read recent signed Feishu document events from in-memory buffer.
+
+        Events arrive at https://MCP-DOMAIN/feishu/events only after the
+        operator enables the callback and configures the Feishu application.
+        Never changes documents in response to an event.
+        """
+        from .cloud_events import RECEIVER
+        return safe(lambda: (caller_identity(), RECEIVER.recent(limit))[1])
+
+    @mcp.tool()
     def feishu_api_capabilities() -> dict:
         """See whether advanced cloud document APIs are opted in.
 
