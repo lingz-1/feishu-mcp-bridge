@@ -232,6 +232,27 @@ def install_advanced_api_tools(mcp, service, *, require_http_auth: bool):
         except (ValueError, KeyError, TypeError, AttributeError):
             return {"error": "Invalid arguments; no operation was authorized."}
 
+    from .cloud_operations_catalog import (
+        describe_operations, install_catalog_tools,
+    )
+
+    @mcp.tool()
+    def feishu_api_list_operations() -> dict:
+        """List named Feishu cloud-document APIs, their route and scope hint.
+
+        These are discoverable GPT tools; other JSON OpenAPI endpoints still
+        need feishu_api_read or feishu_api_preview_write.
+        This does not claim all scopes are currently granted.
+        """
+        return safe(lambda: (
+            caller_identity(),
+            {
+                "count": len(describe_operations()),
+                "operations": describe_operations(),
+                "warning": "A named tool is not proof that Feishu granted access.",
+            },
+        )[1])
+
     @mcp.tool()
     def feishu_api_capabilities() -> dict:
         """See whether advanced cloud document APIs are opted in.
@@ -302,3 +323,9 @@ def install_advanced_api_tools(mcp, service, *, require_http_auth: bool):
         return safe(lambda: api.execute(
             plan_id, confirmed=confirmed, owner=caller_identity(writing=True),
         ))
+
+    # Per-category named tools use this same authenticated and revision-safe
+    # (for existing Wiki tools) API adapter and one-time mutation preview gate.
+    install_catalog_tools(
+        mcp, api, caller_identity=caller_identity, safe=safe,
+    )
