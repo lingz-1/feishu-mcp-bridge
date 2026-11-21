@@ -137,7 +137,7 @@ OPERATIONS = (
     _o("drive_batch_get_metadata", "POST", "/drive/v1/metas/batch_query",
        "Preview a metadata lookup (non-GET API); no document mutation", "drive:drive.metadata:readonly"),
     _o("drive_get_statistics", "GET", "/drive/v1/files/{file_token}/statistics",
-       "Get file statistics with required file_type query", "drive:file.view_record:readonly"),
+       "Get file statistics with required file_type query", "drive:file:view_record:readonly"),
     _o("docs_list_comments", "GET", "/drive/v1/files/{file_token}/comments",
        "List whole-document comments", "docs:document.comment:read"),
     _o("docs_get_comment", "GET", "/drive/v1/files/{file_token}/comments/{comment_id}",
@@ -157,6 +157,16 @@ OPERATIONS = (
        "Read cloud-document sharing settings", "docs:permission.setting:read"),
     _o("docs_update_permission_settings", "PATCH", "/drive/v1/permissions/{token}/public",
        "Preview editing cloud-document sharing settings", "docs:permission.setting:write_only", "permissions"),
+    # Readable comment replies and version metadata.
+    _o("docs_list_comment_replies", "GET",
+       "/drive/v1/files/{file_token}/comments/{comment_id}/replies",
+       "Read replies to a document comment", "docs:document.comment:read"),
+    _o("docs_create_comment_reply", "POST",
+       "/drive/v1/files/{file_token}/comments/{comment_id}/replies",
+       "Preview replying to a comment", "docs:document.comment:create"),
+    _o("docs_delete_comment_reply", "DELETE",
+       "/drive/v1/files/{file_token}/comments/{comment_id}/replies/{reply_id}",
+       "Preview deleting a comment reply", "docs:document.comment:delete", "destructive"),
     # Whiteboard node API (no board-level API)
     _o("board_list_nodes", "GET", "/board/v1/whiteboards/{whiteboard_id}/nodes",
        "List whiteboard nodes", "board:whiteboard:node:read"),
@@ -206,15 +216,6 @@ def install_catalog_tools(mcp, api, *, caller_identity, safe):
         if not _KEY.fullmatch(op.name) or op.name in registered:
             raise AssertionError("Invalid/duplicate advanced Feishu operation name.")
         registered.add(op.name)
-
-        def perform(
-            identifiers_json: str = "{}",
-            params_json: str = "{}",
-            body_json: str = "{}",
-            identity: str = "user",
-            _op=op,  # overwritten with a callable factory below
-        ):
-            raise RuntimeError("Tool factory not installed")
 
         # Factory keeps the public signature stable (no internal _op argument).
         def make_tool(selected: Operation):
