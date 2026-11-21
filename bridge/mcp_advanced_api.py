@@ -237,6 +237,17 @@ def install_advanced_api_tools(mcp, service, *, require_http_auth: bool):
     )
 
     @mcp.tool()
+    def feishu_api_scope_coverage() -> dict:
+        """Audit every configured cloud-document user Scope against MCP support.
+
+        Includes named JSON operation mapping, generic API-only coverage,
+        bounded media support, and feature gaps such as event receivers.
+        Never implies the current Feishu user/tenant token granted a scope.
+        """
+        from .cloud_scope_audit import scope_report
+        return safe(lambda: (caller_identity(), scope_report())[1])
+
+    @mcp.tool()
     def feishu_api_list_operations() -> dict:
         """List named Feishu cloud-document APIs, their route and scope hint.
 
