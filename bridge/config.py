@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from dotenv import load_dotenv
 from .runtime_paths import ROOT
 
-load_dotenv(ROOT / ".env")
+# Saved GUI config overrides stale inherited process values.
+load_dotenv(ROOT / ".env", override=True)
 
 
 def _ids(name: str) -> frozenset[str]:
@@ -24,6 +25,8 @@ class Config:
 
 
 def load_config() -> Config:
+    # Re-read local config before creating the Feishu service.
+    load_dotenv(ROOT / ".env", override=True)
     return Config(
         app_id=os.getenv("FEISHU_APP_ID", "").strip(),
         app_secret=os.getenv("FEISHU_APP_SECRET", "").strip(),
