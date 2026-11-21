@@ -1,0 +1,51 @@
+# 剩余云文档 API 适配进度（2026-11-21）
+
+本次在原 `feishu-mcp-bridge` 上扩展，**不新建飞书应用，不重建 OAuth，也不对真实文档自动执行写操作**。
+
+## 已接入工具（代码级）
+
+- 具名 JSON API 共 **98** 个，其中本次新增 **41** 个（清单通过 `feishu_api_list_operations` 实时查看）。
+- Wiki：空间详情、节点查找/复制/移动、现有文档纳入 Wiki、设置和成员管理。
+- Base：应用/表/视图/字段/记录的更多读取与批量操作。
+- Sheets：工作表属性与结构批量更新。
+- Drive：文件/文件夹管理、异步导入导出任务创建及查询。
+- Docs：成员权限读取/修改/撤销、评论更新。
+- Slides：使用新版 `/slides_ai/v1/xml_presentations` 及单页、截图 JSON 路由；大型 XML/截图仍受大小上限限制。
+- 二进制：`feishu_drive_preview_file_upload` / `feishu_drive_execute_confirmed_file_upload` 支持 Base64 文件通过 multipart 上传，原 `feishu_media_preview_upload` 继续用于文档附件；`feishu_drive_download_export` 下载导出文件。
+
+## GPT 调用举例
+
+1. `feishu_drive_create_export_task`，传入目标文档的 `body_json`（飞书官方 schema），这里只生成写入计划。
+2. **展示确切导出目标和参数，由用户另发消息批准后**，使用 `feishu_api_execute_confirmed_write(plan_id, confirmed=true)`。
+3. 从返回值获取 ticket，调用 `feishu_drive_get_export_task(identifiers_json='{"ticket":"..."}')`。
+4. 当任务状态完成且返回导出文件 token，调用 `feishu_drive_download_export(file_token='...')`。体积超过 512KB 的结果**不能**通过此 MCP 工具返回；改用受信任的流式客户端。
+
+导入任务：先 `feishu_drive_preview_file_upload`（文件 <=2MB，文件夹 token）→ 用户另行确认并执行 → 拿到 file_token 后 `feishu_drive_create_import_task` 预览 → 用户确认并执行 → `feishu_drive_get_import_task` 轮询结果。此流程是**代码接口连接示例**，实际请求 body 必须按飞书当前接口说明填写，不能把“返回了 ticket”等同于文件已经成功转换。
+
+Slides：`feishu_slides_create_presentation` 预览 → 用户确认 → `feishu_slides_add_slide` 预览 → 确认 → `feishu_slides_get_presentation` 读回。对 Wiki 中引用的 Slides，先通过 `feishu_wiki_node_by_token` 获得真实的 `obj_token`。对于 XML 和截图，受 50KB 请求 / 75KB 响应上限约束。
+
+## 安全边界
+
+- 通过现有 ChatGPT MCP OAuth 认证，仍要求 `feishu:read` / `feishu:write`；非 GET 操作仍使用 5 分钟一次性预览确认。执行失败不能无条件重试。
+- `FEISHU_ADVANCED_API_ENABLED=true` 才能开启扩展接口；用户/tenant 身份分离，tenant 另需 `FEISHU_ADVANCED_TENANT_ENABLED=true`。上传/下载仅使用**用户身份**。
+- 飞书开发者后台开通 API Scope ≠ 用户 OAuth 令牌已经含该 Scope ≠ 对具体文档有 ACL。任何一个缺失都会拒绝。
+- 不读取本地路径、不支持任意网络 URL，不输出 OAuth 令牌。
+- 文件上传小于等于 2MB；下载小于等于 512KB。批量分片、超大文件、复杂 HTML 导出、全量事件生态以及 Mindnote 暂未适配。
+- **本轮只有离线 MockTransport/单元测试和 GitHub CI**，尚无真实飞书账户上的全量逐接口验收。
+
+## 实机验证建议
+
+在一份**可丢弃的测试知识库/测试文档**中，从只读和创建开始，逐类测试；删除、转移所有权、权限变更和批量覆盖必须逐次明确批准。不要用正式知识库做删除联调。
+
+```cmd
+git pull
+python -m pip install -r requirements.txt
+python -m pytest -q tests
+python -m scripts.mcp_connection_check --remote
+```
+
+参考：
+- [Wiki API 概览](https://open.feishu.cn/document/server-docs/docs/wiki-v2/wiki-overview)
+- [Drive 导入 API](https://open.feishu.cn/document/server-docs/docs/drive-v1/import_task/create)
+- [Drive 导出 API](https://open.feishu.cn/document/server-docs/docs/drive-v1/export_task/create)
+- [Drive 上传媒体 API](https://open.feishu.cn/document/server-docs/docs/drive-v1/media/upload_all)
