@@ -27,8 +27,8 @@ def scope_report() -> dict:
             status = "platform_api_not_confirmed"
             note = "The Feishu cloud-doc overview excludes Mindnote APIs."
         elif scope.startswith(("docs:event.", "docs:event:")):
-            status = "event_receiver_not_implemented"
-            note = "Scope alone does not create an authenticated event callback."
+            status = "event_receiver_opt_in"
+            note = "Signed, encrypted callback exists, but must be enabled, configured and tested live."
         elif scope.startswith(("docs:document.media:", "drive:file:download")):
             status = "limited_media_tool"
             note = "Small binary media supported; not the full upload/download protocol."
