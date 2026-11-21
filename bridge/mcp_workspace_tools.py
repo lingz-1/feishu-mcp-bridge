@@ -103,8 +103,9 @@ def install_workspace_tools(mcp, service: FeishuDocService, *, require_http_auth
         One call; no folder IDs or document URLs. Use parent_path like 'Java/并发'
         to create a child of that Wiki page. Root creation needs no parent_path
         when exactly one space is configured. Markdown supports plain paragraphs,
-        headings 1-3, bullets, numbered lists and quotes (max 30 blocks).
-        Refuses complex tables/code blocks rather than losing formatting.
+        headings 1-3, bullets, numbered lists, quotes and fenced code
+        (including YAML with indentation, max 30 blocks).
+        Refuses complex Markdown tables rather than losing formatting.
         """
         return safe(
             lambda: workspace.create(
@@ -117,6 +118,8 @@ def install_workspace_tools(mcp, service: FeishuDocService, *, require_http_auth
     def wiki_append_page(page: str, markdown: str, space: str = "") -> dict:
         """Append 1-30 Markdown blocks to a named Wiki document in one call.
 
+        Supports native Feishu code blocks via fenced Markdown, e.g.
+        a triple-backtick yaml fence. Exact code indentation is preserved.
         Resolves page title/path and document revision automatically, and
         refuses ambiguous titles, out-of-space targets and version conflicts.
         """
