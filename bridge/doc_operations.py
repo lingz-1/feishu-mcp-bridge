@@ -30,6 +30,19 @@ _KINDS = {
     "quote": (15, "quote"),
 }
 _TEXT_FIELDS = {number: name for number, name in _KINDS.values()}
+# Feishu Docx CodeLanguage enum, not the message Markdown enum. Keep the
+# exposed names intentionally small; unknown labels are rejected, not silently
+# rendered as a mismatched language. YAML is official enum 67.
+_CODE_LANGUAGES = {
+    "plaintext": 1, "text": 1, "txt": 1,
+    "bash": 7, "c": 10, "css": 12, "dockerfile": 18,
+    "go": 22, "html": 24, "json": 28, "java": 29,
+    "javascript": 30, "js": 30, "kotlin": 32,
+    "markdown": 39, "md": 39, "python": 49, "py": 49,
+    "rust": 53, "sql": 56, "shell": 60, "sh": 60,
+    "typescript": 63, "ts": 63, "xml": 66,
+    "yaml": 67, "yml": 67,
+}
 MAX_BLOCKS = 30
 MAX_BLOCK_TEXT = 8000
 MAX_RAW_READ = 50000
@@ -57,9 +70,29 @@ def validate_text(value: str) -> str:
     return value
 
 
-def block_content(kind: str, text: str) -> dict:
+def code_language(value: str) -> int:
+    if not isinstance(value, str) or value.lower() not in _CODE_LANGUAGES:
+        raise FeishuError("Unsupported fenced code language; use yaml, json, python, bash, etc.")
+    return _CODE_LANGUAGES[value.lower()]
+
+
+def block_content(kind: str, text: str, *, language: str | None = None) -> dict:
+    if kind == "code":
+        # Native Docx Code block. Text includes exact spaces and newlines.
+        # Keep the language label explicit so a parser error cannot create a
+        # highlighted block with incorrect syntax.
+        number = code_language(language)
+        return {
+            "block_type": 14,
+            "code": {
+                "elements": [{"text_run": {"content": validate_text(text)}}],
+                "style": {"language": number, "wrap": True},
+            },
+        }
+    if language is not None:
+        raise FeishuError("Only a code block may specify language.")
     if kind not in _KINDS:
-        raise FeishuError("Unsupported block kind. Use paragraph, heading1-3, bullet, ordered or quote.")
+        raise FeishuError("Unsupported block kind. Use paragraph, heading1-3, bullet, ordered, quote or code.")
     number, field_name = _KINDS[kind]
     return {
         "block_type": number,
@@ -67,6 +100,17 @@ def block_content(kind: str, text: str) -> dict:
             "elements": [{"text_run": {"content": validate_text(text)}}],
         },
     }
+
+
+def block_spec_content(item: dict) -> dict:
+    """Validate a single safe block spec before issuing any Feishu write."""
+    if not isinstance(item, dict):
+        raise FeishuError("Each block must be a dictionary.")
+    kind = item.get("kind")
+    expected = {"kind", "text", "language"} if kind == "code" else {"kind", "text"}
+    if set(item) != expected:
+        raise FeishuError("Each block needs kind and text; code also needs language.")
+    return block_content(kind, item["text"], language=item.get("language"))
 
 
 def safe_http_error(status: int, payload: Any) -> FeishuError:
@@ -316,9 +360,7 @@ class FeishuDocService:
             raise FeishuError(f"Append accepts 1-{MAX_BLOCKS} blocks per operation.")
         body_blocks = []
         for block in blocks:
-            if not isinstance(block, dict) or set(block) != {"kind", "text"}:
-                raise FeishuError("Each block must contain only kind and text.")
-            body_blocks.append(block_content(block["kind"], block["text"]))
+            body_blocks.append(block_spec_content(block))
         self._guard_revision(document_id, expected_revision)
         result = self._write(
             "POST",
