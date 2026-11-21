@@ -31,7 +31,21 @@ Slides：`feishu_slides_create_presentation` 预览 → 用户确认 → `feishu
 - 飞书开发者后台开通 API Scope ≠ 用户 OAuth 令牌已经含该 Scope ≠ 对具体文档有 ACL。任何一个缺失都会拒绝。
 - 不读取本地路径、不支持任意网络 URL，不输出 OAuth 令牌。
 - 文件上传小于等于 2MB；下载小于等于 512KB。批量分片、超大文件、复杂 HTML 导出、全量事件生态以及 Mindnote 暂未适配。
-- **本轮只有离线 MockTransport/单元测试和 GitHub CI**，尚无真实飞书账户上的全量逐接口验收。
+- **已进行部分真实飞书用户身份联调（2026-11-21）**；尚未进行全量逐接口验收。既有测试仍不能证明所有权限或接口可用。
+
+## 2026-11-21 真实 API 联调记录
+
+- 实际成功：`feishu_wiki_list_spaces`、`feishu_wiki_get_space`、`feishu_wiki_list_nodes`、`feishu_wiki_get_node`、`feishu_wiki_node_by_token`、`feishu_wiki_list_members`。
+- 实际成功：`feishu_docx_get_document`、`feishu_docx_list_blocks`、`feishu_docx_get_block`、`feishu_docx_list_child_blocks`、`feishu_docx_get_raw_content`（使用独立联调 Docx）。
+- 实际成功：`feishu_drive_get_root_folder`、`feishu_drive_list_files`（返回空目录）、`feishu_drive_list_folder`、`feishu_drive_get_statistics`、`feishu_docs_get_permission_settings`、`feishu_docs_list_permission_members`、`feishu_docs_list_comments`。
+- 实际成功：通用 `feishu_api_read(GET /drive/v1/permissions/{token}/members/auth, {type:docx, action:view})` 返回 `auth_result=true`。
+- **已纠正错误路由**（它们曾在真实调用时返回非 JSON，不能算通过）：
+  - 移除未记录的 `GET /bitable/v1/apps`（所谓 `base_list_apps`）。替换为已记录的 `PUT /bitable/v1/apps/{app_token}`（`base_update_app`），只有明确获得用户确认后才会执行；已存在 `base_get_app` 可读取单个多维表格。
+  - 将未经证实的 `GET /drive/v1/permissions/{token}/members/{member_id}`（`docs_get_permission_member`）替换为 `GET /drive/v1/permissions/{token}/members/auth`（`docs_check_permission`）。需要在 query 中传 `type` 和 `action`，并已在真实用户身份调用验证。
+  - 将未经证实的 `GET /drive/v1/files/{file_token}/subscriptions`（`docs_list_comment_subscriptions`）替换为 `GET /drive/v1/files/{file_token}/subscriptions/{subscription_id}`（`docs_get_comment_subscription`）。尚无真实订阅 ID，未验证成功响应。
+- 新增非 JSON HTTP 错误诊断：仅返回 HTTP 状态码和经筛选的响应媒体类型，**绝不回显响应正文或授权信息**。
+- **未进行真实创建**：Base / Sheets / Slides 缺少现成可用的测试资源；对应创建接口已检查预览机制，但生成预览不等于远端执行。非 GET 实际执行必须逐项获得聊天中的额外明确同意。
+- 租户身份扩展仍禁用。事件接收器未启用，因此事件相关工具不视为真实成功。
 
 ## 实机验证建议
 
