@@ -3,8 +3,11 @@
 - `feishu_api_list_operations`：列出当前已封装的具名 JSON API 工具，包含请求方法、路径、Scope 提示和风险级别。
 - `feishu_api_scope_coverage`：逐个列出全部预设用户 Scope，区分具名工具、通用 OpenAPI、媒体传输、事件回调及暂不支持；不把“后台开通权限”当作“OAuth Token 已获授权”。
 - `feishu_media_download`、`feishu_media_preview_upload`、`feishu_media_execute_confirmed_upload`：二进制媒体传输（小文件，严格限制大小，不读取本地任意路径）。上传必须先预览再单独确认。
+- 新增 41 个具名 JSON API（目前合计 98 个），重点覆盖 Wiki 管理、Base 记录/视图、Sheets、Drive 导入导出任务、文档共享，以及新版 `slides_ai` XML 演示文稿。POST 即使是查询用途，也走预览+单独确认。
+- `feishu_drive_preview_file_upload`、`feishu_drive_execute_confirmed_file_upload`：云盘普通文件小体积 multipart 上传（最多 2MB，上传到已授权文件夹）；`feishu_drive_download_export`：已完成导出任务的小文件二进制读取（最多 512KB）。
+- `feishu_drive_create_import_task` / `feishu_drive_get_import_task`、`feishu_drive_create_export_task` / `feishu_drive_get_export_task`：异步任务创建需额外确认、查询任务结果无需确认；文件上传/下载由独立二进制工具处理。完整示例见 [剩余云文档接口适配说明](docs/remaining-cloud-api-adapters.md)。
 - `feishu_event_recent`：读取内存缓存中的最近飞书文档事件。开启 `FEISHU_EVENT_RECEIVER_ENABLED=true`，配置 Encrypt Key、Verification Token，并在飞书开放平台设置 `https://MCP域名/feishu/events` 作为事件回调后才能接收。事件签名校验、AES 解密、限时与重放保护默认开启；事件不会自动修改任何文档。
-- 飞书账户权限与资源 ACL 仍适用。带宽、批量导入、完整导出、Slides 专用 API 和所有事件场景**未逐个进行真实端到端测试**。部分权限依赖特殊接口而非通用 JSON；思维笔记目前不在飞书云文档 OpenAPI 支持范围内。
+- 飞书账户权限与资源 ACL 仍适用。本次仅包含具名 JSON 路由和**小文件**上传/导出下载；超过大小限制的分片传输、HTML 发布/下载、Slides 大型截图与全部事件场景**尚未完成真实飞书端到端验证**。思维笔记暂无已确认的公开可用服务端 API。
 
 扩展 API 默认关闭。**不要**在多人可访问的实例中无保护地开启应用身份广域权限。若不需要完整权限，仍建议使用原有白名单知识库工具。
 
@@ -21,7 +24,7 @@
 - `feishu_api_preview_write`：预览对云文档的 POST/PUT/PATCH/DELETE 调用，**不立即执行**。
 - `feishu_api_execute_confirmed_write`：在用户针对该操作单独明确确认后，一次性执行预览操作。
 
-支持接口家族：`docx`、`docs`、`wiki`、`drive`、`sheets`、`bitable`、`slides`、`board`、`mindnote`、`space`、`ccm`。**这是文档 API 的受限通道，并非逐个 API 已验证的保证。** 操作还受真实用户或应用令牌权限以及资源 ACL 限制。工具只接收相对路径，不允许外部 URL。
+支持接口家族：`docx`、`docs`、`wiki`、`drive`、`sheets`、`bitable`、`slides`、`slides_ai`、`board`、`mindnote`、`space`、`ccm`。**这是文档 API 的受限通道，并非逐个 API 已验证的保证。** 操作还受真实用户或应用令牌权限以及资源 ACL 限制。工具只接收相对路径，不允许外部 URL。
 
 在 Windows GUI 的「配置 .env」中选择「允许 GPT 使用扩展云文档 API」，可选「填入完整权限」预设并执行「重新授权飞书」。新增用户 Scope 必须经过官方 OAuth 授权。应用身份访问需单独开启高级选项。
 
