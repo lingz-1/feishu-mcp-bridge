@@ -3,7 +3,7 @@
 - `feishu_api_list_operations`：列出当前已封装的具名 JSON API 工具，包含请求方法、路径、Scope 提示和风险级别。
 - `feishu_api_scope_coverage`：逐个列出全部预设用户 Scope，区分具名工具、通用 OpenAPI、媒体传输、事件回调及暂不支持；不把“后台开通权限”当作“OAuth Token 已获授权”。
 - `feishu_media_download`、`feishu_media_preview_upload`、`feishu_media_execute_confirmed_upload`：二进制媒体传输（小文件，严格限制大小，不读取本地任意路径）。上传必须先预览再单独确认。
-- 新增 41 个具名 JSON API（目前合计 98 个），重点覆盖 Wiki 管理、Base 记录/视图、Sheets、Drive 导入导出任务、文档共享，以及新版 `slides_ai` XML 演示文稿。POST 即使是查询用途，也走预览+单独确认。
+- 新增 48 个具名 JSON API（目前合计 105 个），重点覆盖 Wiki 管理、Base 记录/视图、Sheets、Drive 导入导出任务、文档共享，以及新版 `slides_ai` XML 演示文稿。POST 即使是查询用途，也走预览+单独确认。
 - `feishu_drive_preview_file_upload`、`feishu_drive_execute_confirmed_file_upload`：云盘普通文件小体积 multipart 上传（最多 2MB，上传到已授权文件夹）；`feishu_drive_download_export`：已完成导出任务的小文件二进制读取（最多 512KB）。
 - `feishu_drive_create_import_task` / `feishu_drive_get_import_task`、`feishu_drive_create_export_task` / `feishu_drive_get_export_task`：异步任务创建需额外确认、查询任务结果无需确认；文件上传/下载由独立二进制工具处理。完整示例见 [剩余云文档接口适配说明](docs/remaining-cloud-api-adapters.md)。
 - `feishu_event_recent`：读取内存缓存中的最近飞书文档事件。开启 `FEISHU_EVENT_RECEIVER_ENABLED=true`，配置 Encrypt Key、Verification Token，并在飞书开放平台设置 `https://MCP域名/feishu/events` 作为事件回调后才能接收。事件签名校验、AES 解密、限时与重放保护默认开启；事件不会自动修改任何文档。
