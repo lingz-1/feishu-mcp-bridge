@@ -181,3 +181,8 @@ def install_workspace_tools(mcp, service: FeishuDocService, *, require_http_auth
                                  owner=caller_identity()),
             writing=True,
         )
+
+    # Advanced cloud-document API tools share the same MCP OAuth identity
+    # but require a separate explicit local opt-in before any API call.
+    from .mcp_advanced_api import install_advanced_api_tools
+    install_advanced_api_tools(mcp, service, require_http_auth=require_http_auth)
