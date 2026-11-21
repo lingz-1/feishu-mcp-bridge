@@ -170,7 +170,19 @@ class AdvancedDocumentAPI:
         try:
             payload = response.json()
         except ValueError as exc:
-            raise FeishuError("Feishu API returned an invalid JSON response.") from exc
+            # A non-JSON 404 commonly means that a configured OpenAPI route
+            # doesn't exist. Report metadata, NEVER the response body (which
+            # could contain tokens, document content or a proxy error page).
+            media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            safe_type = media_type if media_type in (
+                "application/json", "text/html", "text/plain",
+                "application/problem+json",
+            ) else "other"
+            raise FeishuError(
+                f"Feishu API returned non-JSON: HTTP {response.status_code}, "
+                f"content_type={safe_type}. Check the API route and method "
+                "before checking document permissions."
+            ) from exc
         safe_code = (payload.get("code") if isinstance(payload, dict)
                      and type(payload.get("code")) is int else "unavailable")
         if response.status_code < 200 or response.status_code >= 300 or safe_code != 0:
