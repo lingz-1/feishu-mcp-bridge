@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from .cloud_scope_profiles import CLOUD_DOC_USER_SCOPES
+from .cloud_scope_profiles import CLOUD_DOC_USER_SCOPES, CLOUD_DOC_TENANT_SCOPES
 from .cloud_operations_catalog import OPERATIONS
 
 
@@ -47,6 +47,7 @@ def scope_report() -> dict:
         entries.append({
             "scope": scope,
             "category": scope.split(":")[0],
+            "identities": (["user", "tenant"] if scope in CLOUD_DOC_TENANT_SCOPES else ["user"]),
             "status": status,
             "named_tools": tools_by_scope.get(scope, []),
             "note": note,
@@ -55,6 +56,7 @@ def scope_report() -> dict:
     stats = Counter(row["status"] for row in entries)
     return {
         "user_scopes_in_preset": len(CLOUD_DOC_USER_SCOPES),
+        "tenant_scopes_in_catalog": len(CLOUD_DOC_TENANT_SCOPES),
         "named_json_operations": len(OPERATIONS),
         "statuses": dict(sorted(stats.items())),
         "scopes": entries,
