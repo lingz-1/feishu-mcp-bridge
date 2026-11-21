@@ -1,3 +1,15 @@
+## 飞书 MCP 云文档功能覆盖（开发预览）
+
+- `feishu_api_list_operations`：列出当前已封装的具名 JSON API 工具，包含请求方法、路径、Scope 提示和风险级别。
+- `feishu_api_scope_coverage`：逐个列出全部预设用户 Scope，区分具名工具、通用 OpenAPI、媒体传输、事件回调及暂不支持；不把“后台开通权限”当作“OAuth Token 已获授权”。
+- `feishu_media_download`、`feishu_media_preview_upload`、`feishu_media_execute_confirmed_upload`：二进制媒体传输（小文件，严格限制大小，不读取本地任意路径）。上传必须先预览再单独确认。
+- `feishu_event_recent`：读取内存缓存中的最近飞书文档事件。开启 `FEISHU_EVENT_RECEIVER_ENABLED=true`，配置 Encrypt Key、Verification Token，并在飞书开放平台设置 `https://MCP域名/feishu/events` 作为事件回调后才能接收。事件签名校验、AES 解密、限时与重放保护默认开启；事件不会自动修改任何文档。
+- 飞书账户权限与资源 ACL 仍适用。带宽、批量导入、完整导出、Slides 专用 API 和所有事件场景**未逐个进行真实端到端测试**。部分权限依赖特殊接口而非通用 JSON；思维笔记目前不在飞书云文档 OpenAPI 支持范围内。
+
+扩展 API 默认关闭。**不要**在多人可访问的实例中无保护地开启应用身份广域权限。若不需要完整权限，仍建议使用原有白名单知识库工具。
+
+---
+
 ## 扩展云文档 API（可选，用户明确启用）
 
 飞书应用后台开通的 Scope 不会自动变成 ChatGPT MCP 工具；也不等于已有用户 OAuth Token 已授权全部 Scope。
