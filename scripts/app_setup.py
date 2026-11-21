@@ -27,6 +27,8 @@ FIELDS = (
     ("NGROK_FEISHU_CONFIG", "飞书回调域名对应的 ngrok 配置文件（按需）", False),
     ("FEISHU_USER_OAUTH_MODE", "飞书 OAuth 授权模式（可选）", False),
     ("FEISHU_USER_SCOPES", "飞书用户 OAuth Scope（修改后需重新授权）", False),
+    ("FEISHU_EVENT_ENCRYPT_KEY", "飞书事件回调 Encrypt Key（可选）", True),
+    ("FEISHU_EVENT_VERIFICATION_TOKEN", "飞书事件回调 Verification Token（可选）", True),
 )
 
 DEFAULTS = {
@@ -40,6 +42,7 @@ DEFAULTS = {
     "FEISHU_USER_OAUTH_MODE": "pkce_s256",
     "FEISHU_ADVANCED_API_ENABLED": "false",
     "FEISHU_ADVANCED_TENANT_ENABLED": "false",
+    "FEISHU_EVENT_RECEIVER_ENABLED": "false",
 }
 
 
@@ -102,6 +105,14 @@ def config_issues(values: dict[str, str], *, require_ngrok: bool = True) -> list
         issues.append("飞书用户 Scope 列表不能为空、重复或包含无效字符。")
     if "offline_access" not in user_scopes:
         issues.append("用户 OAuth Scope 应包含 offline_access 以支持自动刷新。")
+    event_setting = values.get("FEISHU_EVENT_RECEIVER_ENABLED", "false").lower()
+    if event_setting not in ("true", "false"):
+        issues.append("飞书事件回调开关只能设为 true/false。")
+    if event_setting == "true" and (
+        not values.get("FEISHU_EVENT_ENCRYPT_KEY", "").strip()
+        or not values.get("FEISHU_EVENT_VERIFICATION_TOKEN", "").strip()
+    ):
+        issues.append("开启飞书事件回调必须配置 Encrypt Key 和 Verification Token。")
     callback_setting = values.get("FEISHU_CALLBACK_TUNNEL_ALWAYS_ON", "false").lower()
     if callback_setting not in ("true", "false"):
         issues.append("飞书回调隧道开关只能设为 true 或 false。")
@@ -136,6 +147,7 @@ def update_env(values: dict[str, str], *, root: Path = ROOT) -> Path:
     allowed = {f[0] for f in FIELDS} | {
         "FEISHU_CALLBACK_TUNNEL_ALWAYS_ON",
         "FEISHU_ADVANCED_API_ENABLED", "FEISHU_ADVANCED_TENANT_ENABLED",
+        "FEISHU_EVENT_RECEIVER_ENABLED",
     }
     if not set(values).issubset(allowed):
         raise ValueError("Unsupported configuration field.")
@@ -358,12 +370,28 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
         bg="#f7fafc", fg="#945428", font=("Microsoft YaHei UI", 9),
         wraplength=620, justify="left",
     ).grid(row=len(FIELDS) * 2 + 4, column=0, columnspan=2, sticky="w", pady=(4, 9))
+    events_var = tk.BooleanVar(
+        value=current.get("FEISHU_EVENT_RECEIVER_ENABLED", "false").lower() == "true"
+    )
+    tk.Checkbutton(
+        body, text="启用飞书云文档事件回调（需要在飞书开放平台登记公网地址）",
+        variable=events_var, bg="#f7fafc", fg="#1e293b",
+        activebackground="#f7fafc", font=("Microsoft YaHei UI", 10),
+        selectcolor="#f7fafc", anchor="w",
+    ).grid(row=len(FIELDS) * 2 + 5, column=0, columnspan=2, sticky="w", pady=(5, 4))
+    tk.Label(
+        body, text="回调地址为 MCP 公网域名下的 /feishu/events，"
+             "不是飞书 OAuth 回调地址。必须在飞书后台配置 Encrypt Key。"
+             "事件只保存在本次运行的内存中，不会自动触发写操作。",
+        bg="#f7fafc", fg="#475569", font=("Microsoft YaHei UI", 9),
+        wraplength=620, justify="left",
+    ).grid(row=len(FIELDS) * 2 + 6, column=0, columnspan=2, sticky="w", pady=(2, 8))
     tk.Label(
         body, bg="#f7fafc", fg="#475569", justify="left",
         text="两份配置文件可以对应不同的 ngrok 账号。"
              "MCP 配置必须填写；飞书回调隧道无需日常常驻，可按需启用。",
         font=("Microsoft YaHei UI", 9), wraplength=620,
-    ).grid(row=len(FIELDS) * 2 + 5, column=0, columnspan=2, sticky="w", pady=(3, 14))
+    ).grid(row=len(FIELDS) * 2 + 7, column=0, columnspan=2, sticky="w", pady=(3, 14))
 
     def save():
         data = {k: entry.get().strip() for k, entry in entries.items()}
@@ -375,6 +403,9 @@ def open_config_wizard(parent, *, on_saved=lambda: None) -> None:
         )
         data["FEISHU_ADVANCED_TENANT_ENABLED"] = (
             "true" if tenant_var.get() else "false"
+        )
+        data["FEISHU_EVENT_RECEIVER_ENABLED"] = (
+            "true" if events_var.get() else "false"
         )
         try:
             problems = config_issues({**read_values(), **data, "FEISHU_ENABLED": "true"})
