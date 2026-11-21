@@ -16,6 +16,8 @@ import time
 import traceback
 from pathlib import Path
 
+from scripts.timestamped_logs import append_log_event, start_capture
+
 from bridge.deployment_config import (
     ROOT, commands, is_port_in_use, load_deployment_config,
 )
@@ -127,7 +129,9 @@ def supervise():
     instance_tmp.write_text(json.dumps(instance), encoding="utf-8")
     os.replace(instance_tmp, INSTANCE_FILE)
     processes = {}
+    log_threads = {}
     next_start = {name: 0.0 for name in command_map}
+    append_log_event(LOG_DIR / "supervisor.log", "supervisor", "service supervisor started", pid=os.getpid())
     last_conflict = None
     last_healthy_status = 0.0
     latest_error: tuple[str, str] | None = None
@@ -154,6 +158,10 @@ def supervise():
                     reason="MCP 端口被其他进程占用。请先停止旧版 MCP，切勿强制结束无关进程。",
                     port=config.mcp_port,
                 )
+                if last_conflict != "mcp_port":
+                    append_log_event(LOG_DIR / "supervisor.log", "supervisor",
+                                     f"MCP port {config.mcp_port} is owned by another process",
+                                     pid=os.getpid())
                 last_conflict = "mcp_port"
                 for _ in range(10):
                     if _stop_requested(nonce):
@@ -187,6 +195,12 @@ def supervise():
                     _status(state=latest_error[0], reason=latest_error[1],
                             port=config.mcp_port)
                     processes.pop(name, None)
+                    reader = log_threads.pop(name, None)
+                    if reader is not None:
+                        reader.join(timeout=2)
+                    append_log_event(LOG_DIR / (name + ".log"), name,
+                                     f"process exited (code {code}); retry is rate-limited",
+                                     pid=current.pid)
                 # Avoid tunneling to an unrelated application if the MCP
                 # process is not ours. Start MCP first; it should be alive
                 # before starting its ngrok tunnel.
@@ -198,21 +212,33 @@ def supervise():
                     continue
                 log_path = LOG_DIR / (name + ".log")
                 _rotate(log_path)
-                with open(log_path, "ab", buffering=0) as log:
-                    try:
-                        processes[name] = subprocess.Popen(
-                            command, cwd=str(ROOT), stdin=subprocess.DEVNULL,
-                            stdout=log, stderr=subprocess.STDOUT,
-                            creationflags=subprocess.CREATE_NO_WINDOW,
+                try:
+                    # Read combined stdout/stderr on a daemon thread and stamp
+                    # each line when it is received, including ngrok errors.
+                    # PYTHONUNBUFFERED avoids hiding Python MCP output in a pipe.
+                    environment = os.environ.copy()
+                    environment["PYTHONUNBUFFERED"] = "1"
+                    child = subprocess.Popen(
+                        command, cwd=str(ROOT), stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        creationflags=subprocess.CREATE_NO_WINDOW,
+                        env=environment,
+                    )
+                    processes[name] = child
+                    if child.stdout is not None:
+                        log_threads[name] = start_capture(
+                            child.stdout, log_path, name, child.pid
                         )
-                    except (OSError, ValueError) as exc:
-                        latest_error = (
-                            "process_start_failed",
-                            f"{name} 无法启动（{type(exc).__name__}）。"
-                            "请检查 ngrok.exe 路径并打开日志。",
-                        )
-                        _status(state=latest_error[0], reason=latest_error[1],
-                                port=config.mcp_port)
+                except (OSError, ValueError) as exc:
+                    append_log_event(log_path, name,
+                                     f"process launch failed ({type(exc).__name__})")
+                    latest_error = (
+                        "process_start_failed",
+                        f"{name} 无法启动（{type(exc).__name__}）。"
+                        "请检查 ngrok.exe 路径并打开日志。",
+                    )
+                    _status(state=latest_error[0], reason=latest_error[1],
+                            port=config.mcp_port)
                 next_start[name] = time.monotonic() + 30
             # Update every loop. Failure is never flattened into 'starting'.
             # A healthy process must have a listener and all expected children.
@@ -230,6 +256,11 @@ def supervise():
         for proc in processes.values():
             if proc.poll() is None:
                 proc.terminate()
+        # Give logger threads a chance to flush the last ngrok/MCP errors.
+        for reader in log_threads.values():
+            reader.join(timeout=2)
+        append_log_event(LOG_DIR / "supervisor.log", "supervisor",
+                         "service supervisor stopped", pid=os.getpid())
         try:
             saved = json.loads(INSTANCE_FILE.read_text(encoding="utf-8"))
             if saved.get("pid") == os.getpid() and saved.get("nonce") == nonce:
@@ -248,9 +279,11 @@ def main() -> None:
     except Exception as exc:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         _status(state="supervisor_failed", reason=type(exc).__name__)
-        with open(LOG_DIR / "supervisor.log", "a", encoding="utf-8") as log:
-            log.write(f"Supervisor failure: {type(exc).__name__}: {exc}\n")
-            log.write(traceback.format_exc())
+        append_log_event(
+            LOG_DIR / "supervisor.log", "supervisor",
+            f"Supervisor failure: {type(exc).__name__}: {exc}\n"
+            + traceback.format_exc(), pid=os.getpid(),
+        )
         raise
 
 
