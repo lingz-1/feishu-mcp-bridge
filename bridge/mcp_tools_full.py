@@ -135,7 +135,8 @@ def install_document_tools(mcp, service: FeishuDocService, *, require_http_auth:
     ) -> dict:
         """Prepare 1-30 Docx blocks as JSON list of {kind,text} items.
 
-        Supported kinds: paragraph, heading1-3, bullet, ordered, quote.
+        Supported kinds: paragraph, heading1-3, bullet, ordered, quote, code.
+        For code use {"kind":"code","text":"  value", "language":"yaml"}.
         Always call get_document_info first and pass its exact revision_id.
         """
         return safe(lambda: gate.prepare("append_blocks", {
@@ -148,10 +149,10 @@ def install_document_tools(mcp, service: FeishuDocService, *, require_http_auth:
     def preview_append_markdown(
         document_id: str, markdown: str, expected_revision: int
     ) -> dict:
-        """Prepare Markdown headings, lists, quotes and paragraphs (max 30 blocks).
+        """Prepare Markdown headings, lists, quotes and fenced code (max 30 blocks).
 
-        Refuses fenced code/tables rather than corrupting rich formatting.
-        Inline formatting is currently treated as literal text.
+        Fenced YAML/JSON/Python etc. become native Feishu code blocks.
+        Tables remain unsupported; inline formatting is literal text.
         """
         return safe(lambda: gate.prepare("append_blocks", {
             "document_id": document_id,
