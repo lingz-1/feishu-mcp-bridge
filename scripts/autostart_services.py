@@ -209,10 +209,23 @@ def supervise():
                     code = current.poll()
                     if code is None:
                         continue
+                    conflict = False
+                    if name.startswith("ngrok_"):
+                        try:
+                            tail = (LOG_DIR / (name + ".log")).read_text(
+                                encoding="utf-8", errors="replace"
+                            )[-12000:]
+                            conflict = "ERR_NGROK_334" in tail
+                        except OSError:
+                            pass
                     latest_error = (
-                        "process_exited",
-                        f"{name} 已退出（退出码 {code}）。"
-                        "可能存在固定域名冲突、ngrok 未登录或 MCP 初始化失败；请查看日志。",
+                        "ngrok_endpoint_conflict" if conflict else "process_exited",
+                        ("ngrok 固定域名已被其他隧道占用（ERR_NGROK_334）；"
+                         "请停止其他设备或旧程序中占用同一域名的连接。"
+                         "重启本程序无法停止外部隧道。"
+                         if conflict else
+                         f"{name} 已退出（退出码 {code}）。"
+                         "可能存在固定域名冲突、ngrok 未登录或 MCP 初始化失败；请查看日志。"),
                     )
                     _status(state=latest_error[0], reason=latest_error[1],
                             port=config.mcp_port)
