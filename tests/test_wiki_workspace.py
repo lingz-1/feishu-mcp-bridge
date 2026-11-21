@@ -233,8 +233,8 @@ def test_create_page_in_existing_space_without_folder_token(monkeypatch):
 def test_create_refuses_bad_markdown_before_mutation(monkeypatch):
     monkeypatch.setenv("FEISHU_MCP_WRITE_ENABLED", "true")
     w = workspace()
-    with pytest.raises(FeishuError, match="Fenced code"):
-        w.create("Bad", markdown="```python\nprint(1)\n```")
+    with pytest.raises(FeishuError, match="Unclosed fenced code"):
+        w.create("Bad", markdown="```python\nprint(1)")
     assert w.service.changes == []
 
 
