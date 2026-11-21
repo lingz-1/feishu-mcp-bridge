@@ -4,12 +4,12 @@
 
 ## 已接入工具（代码级）
 
-- 具名 JSON API 共 **98** 个，其中本次新增 **41** 个（清单通过 `feishu_api_list_operations` 实时查看）。
-- Wiki：空间详情、节点查找/复制/移动、现有文档纳入 Wiki、设置和成员管理。
+- 具名 JSON API 共 **105** 个，其中本次新增 **48** 个（清单通过 `feishu_api_list_operations` 实时查看）。
+- Wiki：创建/查询空间、节点查找/复制/移动、异步任务查询、现有文档纳入 Wiki、设置修改及成员增删（不提供官方未列出的成员更新/查询及设置读取接口）。
 - Base：应用/表/视图/字段/记录的更多读取与批量操作。
 - Sheets：工作表属性与结构批量更新。
-- Drive：文件/文件夹管理、异步导入导出任务创建及查询。
-- Docs：成员权限读取/修改/撤销、评论更新。
+- Drive：文件/文件夹管理（含 v1 复制、移动、删除）、异步导入导出任务创建及查询。
+- Docs：纯文本及子块读取、嵌套块、批量更新、转换块；成员权限读取/修改/撤销、评论更新。
 - Slides：使用新版 `/slides_ai/v1/xml_presentations` 及单页、截图 JSON 路由；大型 XML/截图仍受大小上限限制。
 - 二进制：`feishu_drive_preview_file_upload` / `feishu_drive_execute_confirmed_file_upload` 支持 Base64 文件通过 multipart 上传，原 `feishu_media_preview_upload` 继续用于文档附件；`feishu_drive_download_export` 下载导出文件。
 
