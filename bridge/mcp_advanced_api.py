@@ -329,3 +329,8 @@ def install_advanced_api_tools(mcp, service, *, require_http_auth: bool):
     install_catalog_tools(
         mcp, api, caller_identity=caller_identity, safe=safe,
     )
+
+    from .cloud_media_tools import install_media_tools
+    install_media_tools(
+        mcp, service, caller_identity=caller_identity, safe=safe,
+    )
